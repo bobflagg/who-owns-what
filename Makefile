@@ -120,14 +120,10 @@ create-wow-landlords:
 # imports python-geosupport, which needs the Geosupport binaries. The container
 # reaches Postgres on the host at CONTAINER_DB_HOST. The explicit commit is
 # needed because populate_landlords_table doesn't commit by itself.
+# One line on purpose: make runs each recipe line in its own shell, so a heredoc
+# body would be executed as commands.
 populate-wow-landlords: create-wow-landlords
-	docker run --rm -i --platform=linux/amd64 -v "$(CURDIR)":/app -w /app --entrypoint sh $(GEOSUPPORT_IMAGE) -c 'pip install -q psycopg2-binary && python -' <<'EOF'
-	import psycopg2
-	import portfoliograph.standardize as s
-	conn = psycopg2.connect("postgresql://$(DB_USER):$(DB_PASSWORD)@$(CONTAINER_DB_HOST):$(DB_PORT)/$(DB_NAME)")
-	s.populate_landlords_table(conn)
-	conn.commit()
-	EOF
+	docker run --rm -e WOW_DB_URL='postgresql://$(DB_USER):$(DB_PASSWORD)@$(CONTAINER_DB_HOST):$(DB_PORT)/$(DB_NAME)' -v "$(CURDIR)":/app -w /app --entrypoint sh $(GEOSUPPORT_IMAGE) -c "pip install -q psycopg2-binary && python -c 'import os, psycopg2; import portfoliograph.standardize as s; c = psycopg2.connect(os.environ[\"WOW_DB_URL\"]); s.populate_landlords_table(c); c.commit()'"
 
 # Build landlords_with_connections (portfoliograph/sql/landlords_with_connections.sql).
 # Its SELECT output is discarded.

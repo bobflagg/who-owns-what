@@ -91,11 +91,13 @@ reload-acris: download-acris
 	$(NYCDB) --drop acris $(NYCDB_OPTS)
 	$(NYCDB) --load acris $(NYCDB_OPTS)
 
-# Drop the dataset's tables, delete its cached CSVs, then download and load it.
+# Delete the dataset's cached CSVs, download them, then drop and reload the
+# tables. Download comes before the drop, so a failed download leaves the
+# existing tables in place instead of empty.
 reload-%:
-	$(NYCDB) --drop $* $(NYCDB_OPTS)
 	rm -f $(addprefix $(DATA_DIR)/,$(DEST_$*))
 	$(NYCDB) --download $* $(NYCDB_OPTS)
+	$(NYCDB) --drop $* $(NYCDB_OPTS)
 	$(NYCDB) --load $* $(NYCDB_OPTS)
 
 # WoW landlord tables, built from the NYCDB tables above. Not part of

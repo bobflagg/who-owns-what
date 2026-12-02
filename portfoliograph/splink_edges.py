@@ -1,11 +1,11 @@
-"""portfoliograph/splink_edges.py  (proposed addition to JustFixNYC/who-owns-what)
+"""portfoliograph/splink_edges.py
 
 Splink same-owner edges for the portfolio graph — the CONNECTED_BY_SPLINK contribution.
 
 WoW already links landlord nodes by matching *names* and *business addresses*, then
 clusters with WCC + recursive Louvain. Its blind spot: it can't bridge an owner's own
 fragments when a business-address typo or a second office defeats the address match
-(Steven Croman shows as ~6 portfolios instead of 1). This module resolves HPD owner
+(a single owner can show as ~6 portfolios instead of 1). This module resolves HPD owner
 contacts into probabilistic entities (precision-first record linkage) and adds ONE more
 edge type — ``type="splink"`` — between the nodes that resolve to the same owner. WCC and
 Louvain are unchanged; they just cluster a graph that now has a third, high-confidence
@@ -44,7 +44,7 @@ def add_to_graph(g: nx.Graph, contacts, conn, weight: float = SPLINK_WEIGHT) -> 
     node to an owner by an exact ``(owner name, bbl)`` join — both sides carry it, from
     the same HPD registration — then add a clique per owner. Returns edges added.
     """
-    owners = owner_index(conn)                       # {(NAME, bbl): owner_id}
+    owners = owner_index(conn)  # {(NAME, bbl): owner_id}
 
     # Map each node to an owner via the plurality owner across its bbls.
     node_owner = {}

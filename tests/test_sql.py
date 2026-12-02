@@ -424,7 +424,7 @@ class TestSQL:
         with self.db.connect() as conn:
             cur = conn.cursor(cursor_factory=DictCursor)
             with freezegun.freeze_time("2018-01-01"):
-                g = build_graph(cur)
+                g = build_graph(cur, add_splink_edges=False)
             nodes_data = [node[1] for node in g.nodes(data=True)]
             node_data = list(filter(lambda x: "1000010002" in x["bbls"], nodes_data))[0]
             assert node_data == {

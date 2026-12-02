@@ -8,6 +8,7 @@ pytest-django==4.2.0
 python-dotenv==0.9.1
 flake8==3.8.3
 networkx==3.3
+nyc-landlord-resolution @ git+https://github.com/bobflagg/nyc-landlord-resolution.git@08bfa50bccadc5ad785060bc5df864d3d6f43ef2
 freezegun==1.1.0
 black==22.3.0
 python-geosupport==1.0.8

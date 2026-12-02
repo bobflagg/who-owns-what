@@ -14,8 +14,7 @@ def splink_edges(monkeypatch):
     stubbed = "nlr" not in sys.modules and importlib.util.find_spec("nlr") is None
     if stubbed:
         stub = types.ModuleType("nlr")
-        stub.normalize_name = None
-        stub.owner_index = None
+        stub.__dict__.update(normalize_name=None, owner_index=None)
         monkeypatch.setitem(sys.modules, "nlr", stub)
 
     from portfoliograph import splink_edges as module

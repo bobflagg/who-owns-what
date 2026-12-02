@@ -6,6 +6,7 @@ import itertools
 import networkx as nx
 
 from . import graph
+from .table_names import rename_tables
 
 
 SQL_DIR = Path(__file__).parent.resolve() / "sql"
@@ -26,10 +27,20 @@ class PortfolioRow(NamedTuple):
         }
 
 
-def iter_portfolio_rows(conn, add_splink_edges: bool = True) -> Iterable[PortfolioRow]:
+def iter_portfolio_rows(
+    conn,
+    add_splink_edges: bool = True,
+    landlords_table: str = "wow_landlords",
+    connections_table: str = "landlords_with_connections",
+) -> Iterable[PortfolioRow]:
     cur = conn.cursor(cursor_factory=DictCursor)
 
-    g = graph.build_graph(cur, add_splink_edges=add_splink_edges)
+    g = graph.build_graph(
+        cur,
+        add_splink_edges=add_splink_edges,
+        landlords_table=landlords_table,
+        connections_table=connections_table,
+    )
 
     # For each "connected component" (starting portfolio) we check if it's above
     # our "big" size (300 bbls currently) and then attempt to split it using
@@ -76,9 +87,22 @@ def grouper(n: int, iterable: Iterable[PortfolioRow]) -> Iterator[List[Portfolio
         yield chunk
 
 
-def populate_portfolios_table(conn, batch_size=5000, table="wow_portfolios"):
+def populate_portfolios_table(
+    conn,
+    batch_size=5000,
+    table="wow_portfolios",
+    add_splink_edges: bool = True,
+    landlords_table: str = "wow_landlords",
+    connections_table: str = "landlords_with_connections",
+):
     with conn.cursor() as cursor:
-        for chunk in grouper(batch_size, iter_portfolio_rows(conn)):
+        rows = iter_portfolio_rows(
+            conn,
+            add_splink_edges=add_splink_edges,
+            landlords_table=landlords_table,
+            connections_table=connections_table,
+        )
+        for chunk in grouper(batch_size, rows):
             # https://stackoverflow.com/a/10147451
             # why does it take so much work to put stuff in a table quickly
             args_str = b",".join(
@@ -100,4 +124,4 @@ def populate_portfolios_table(conn, batch_size=5000, table="wow_portfolios"):
             )
 
         update_sql = (SQL_DIR / "update_related_portfolios.sql").read_text()
-        cursor.execute(update_sql)
+        cursor.execute(rename_tables(update_sql, {"wow_portfolios": table}))

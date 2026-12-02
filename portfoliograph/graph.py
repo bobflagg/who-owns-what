@@ -3,6 +3,8 @@ from typing import Any, Dict, Callable, Iterator, List, NamedTuple
 from collections import Counter
 import networkx as nx
 
+from .table_names import rename_tables
+
 
 SQL_DIR = Path(__file__).parent.resolve() / "sql"
 
@@ -16,13 +18,25 @@ class ConnectedLandlordRow(NamedTuple):
     bizaddr_match_info: List[Dict[str, float]]
 
 
-def build_graph(dict_cursor, add_splink_edges: bool = True) -> nx.Graph:
+def build_graph(
+    dict_cursor,
+    add_splink_edges: bool = True,
+    landlords_table: str = "wow_landlords",
+    connections_table: str = "landlords_with_connections",
+) -> nx.Graph:
     g = nx.Graph()
 
     print("Making landlord connections")
     landlords_with_connections = (
         SQL_DIR / "landlords_with_connections.sql"
     ).read_text()
+    landlords_with_connections = rename_tables(
+        landlords_with_connections,
+        {
+            "wow_landlords": landlords_table,
+            "landlords_with_connections": connections_table,
+        },
+    )
     dict_cursor.execute(landlords_with_connections)
     contacts = [ConnectedLandlordRow(**row) for row in dict_cursor.fetchall()]
 

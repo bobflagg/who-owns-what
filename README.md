@@ -185,6 +185,49 @@ We use BrowserStack Live to make sure that our sites work across browsers, opera
 
 ![BrowserStack](https://www.browserstack.com/images/layout/browserstack-logo-600x315.png)
 
+## Building the portfolio tables by themselves
+
+`build_local_tables.py` builds the landlord and portfolio tables in a database
+that already holds the NYCDB data, without running all of `dbtool.py builddb`.
+Note that `builddb` doesn't fill `wow_landlords`.
+
+Set `DATABASE_URL`, then run the steps you need:
+
+```
+# wow_landlords: one contact per building, with its address standardized by
+# Geosupport. Runs in Docker; use host.docker.internal to reach a local database.
+docker build --platform linux/amd64 -f Dockerfile.landlords -t wow-landlords-step .
+docker run --rm --platform linux/amd64 -v "$PWD":/app:ro -e DATABASE_URL \
+  wow-landlords-step python build_local_tables.py landlords --suffix _local
+
+# wow_bldgs: one row per building. Needs the NYCDB datasets and OCA tables
+# (which may be empty) that sql/create_bldgs_table.sql reads.
+python build_local_tables.py bldgs --suffix _local --bldgs-table wow_bldgs
+
+# wow_portfolios, linked by matching names and business addresses.
+python build_local_tables.py portfolios --suffix _local \
+  --landlords-table wow_landlords \
+  --connections-table landlords_with_connections \
+  --portfolios-table wow_portfolios --no-splink
+
+# wow_portfolios_splink, which also links contacts that Splink resolves to the
+# same owner.
+python build_local_tables.py portfolios --suffix _local \
+  --landlords-table wow_landlords \
+  --connections-table landlords_with_connections \
+  --portfolios-suffix _splink
+```
+
+- `--suffix` is required and names any table not given in full. Without
+  `--landlords-table`, the portfolios step reads `wow_landlords_local`.
+- Existing outputs are only replaced with `--replace`, except the connections
+  table, which every portfolios build drops and recreates.
+- `Dockerfile.landlords` needs a base image with Geosupport installed. Pass
+  `--build-arg BASE=...` if yours isn't `nyclr-geosupport:latest`.
+- The other steps need Python 3.10 with the packages in `requirements-dev.txt`.
+- Splink is on unless you pass `--no-splink`, and its results vary slightly
+  from run to run.
+
 ## Updating data
 
 Updating WoW's data is straighforward, unless a new dataset is needed or the schema 

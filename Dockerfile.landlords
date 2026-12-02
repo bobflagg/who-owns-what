@@ -1,0 +1,8 @@
+# Runs the Geosupport step of build_local_tables.py. BASE is any linux/amd64
+# Python 3.10 image with Geosupport installed and GEOFILES/LD_LIBRARY_PATH set.
+ARG BASE=nyclr-geosupport:latest
+FROM ${BASE}
+
+RUN pip install --no-cache-dir psycopg2-binary python-geosupport==1.0.8 networkx==3.3
+
+WORKDIR /app

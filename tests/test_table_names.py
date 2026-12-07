@@ -13,6 +13,7 @@ SQL_FILES = [
     "create_portfolios_table.sql",
     "../portfoliograph/sql/landlords_with_connections.sql",
     "../portfoliograph/sql/update_related_portfolios.sql",
+    "../portfoliograph/sql/create_edges_table.sql",
 ]
 
 
@@ -101,4 +102,4 @@ def test_portfolios_options_are_rejected_for_other_steps(option, monkeypatch, ca
     monkeypatch.setattr(sys, "argv", argv + ["--database-url", "postgres://unused"])
     with pytest.raises(SystemExit):
         main()
-    assert f"{option} is only for the portfolios step" in capsys.readouterr().err
+    assert f"{option} is only for these steps" in capsys.readouterr().err

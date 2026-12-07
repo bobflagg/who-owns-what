@@ -23,6 +23,7 @@ Steps, in order:
   bldgs       needs psycopg2 and the NYCDB datasets used by create_bldgs_table.sql
   landlords   needs Geosupport (see Dockerfile.landlords)
   portfolios  needs networkx and nyc-landlord-resolution
+  edges       the same; reads the connections table the portfolios step wrote
 """
 import argparse
 import os
@@ -43,6 +44,7 @@ RENAMED = [
     "wow_landlords",
     "landlords_with_connections",
     "wow_portfolios",
+    "wow_edges",
 ]
 
 OUTPUTS = {
@@ -51,6 +53,7 @@ OUTPUTS = {
     # landlords_with_connections is also written, but it's an intermediate derived
     # from wow_landlords, so every portfolios build regenerates it.
     "portfolios": ["wow_portfolios"],
+    "edges": ["wow_edges"],
 }
 
 
@@ -61,6 +64,7 @@ def table_names(
     bldgs_table: Optional[str] = None,
     connections_table: Optional[str] = None,
     portfolios_table: Optional[str] = None,
+    edges_table: Optional[str] = None,
 ) -> Dict[str, str]:
     if portfolios_suffix is not None and portfolios_table is not None:
         raise ValueError("Give a portfolios suffix or a portfolios table, not both")
@@ -85,6 +89,8 @@ def table_names(
         names["landlords_with_connections"] = connections_table
     if portfolios_table is not None:
         names["wow_portfolios"] = portfolios_table
+    if edges_table is not None:
+        names["wow_edges"] = edges_table
     if len(set(names.values())) != len(names):
         raise ValueError("Each table needs its own name")
     for name in names.values():
@@ -137,6 +143,17 @@ def build_portfolios(conn, names, add_splink_edges):
     )
 
 
+def build_edges(conn, names, add_splink_edges):
+    from portfoliograph.edges import populate_edges_table
+
+    populate_edges_table(
+        conn,
+        table=names["wow_edges"],
+        connections_table=names["landlords_with_connections"],
+        add_splink_edges=add_splink_edges,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("step", choices=list(OUTPUTS))
@@ -152,6 +169,7 @@ def main():
         "--connections-table", help="full name for the connections table"
     )
     parser.add_argument("--portfolios-table", help="full name for wow_portfolios")
+    parser.add_argument("--edges-table", help="full name for the edges step output")
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
     parser.add_argument(
         "--replace", action="store_true", help="rebuild tables that already exist"
@@ -166,11 +184,14 @@ def main():
         parser.error("--landlords-table is only for the portfolios step")
     if args.bldgs_table is not None and args.step != "bldgs":
         parser.error("--bldgs-table is only for the bldgs step")
-    for option in ["connections_table", "portfolios_table"]:
-        if getattr(args, option) is not None and args.step != "portfolios":
-            parser.error(
-                f"--{option.replace('_', '-')} is only for the portfolios step"
-            )
+    for option, steps in [
+        ("connections_table", ["portfolios", "edges"]),
+        ("portfolios_table", ["portfolios"]),
+        ("edges_table", ["edges"]),
+    ]:
+        if getattr(args, option) is not None and args.step not in steps:
+            flag = "--" + option.replace("_", "-")
+            parser.error(f"{flag} is only for these steps: {', '.join(steps)}")
     try:
         names = table_names(
             args.suffix,
@@ -179,6 +200,7 @@ def main():
             bldgs_table=args.bldgs_table,
             connections_table=args.connections_table,
             portfolios_table=args.portfolios_table,
+            edges_table=args.edges_table,
         )
     except ValueError as e:
         parser.error(str(e))
@@ -195,8 +217,10 @@ def main():
                 build_bldgs(conn, names)
             elif args.step == "landlords":
                 build_landlords(conn, names)
-            else:
+            elif args.step == "portfolios":
                 build_portfolios(conn, names, not args.no_splink)
+            else:
+                build_edges(conn, names, not args.no_splink)
     finally:
         conn.close()
     print(f"Built {', '.join(outputs)}.")

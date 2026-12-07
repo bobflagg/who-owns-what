@@ -218,6 +218,15 @@ python build_local_tables.py portfolios --suffix _local \
   --portfolios-suffix _splink
 ```
 
+To get every connection as rows, build `wow_edges`. It has one row per pair of
+nodes and type (`CONNECTED_BY_NAME`, `CONNECTED_BY_ADDRESS` and
+`CONNECTED_BY_SPLINK`). Rebuild it whenever the connections table is rebuilt.
+
+```
+python build_local_tables.py edges --suffix _local \
+  --connections-table landlords_with_connections --edges-table wow_edges
+```
+
 - `--suffix` is required and names any table not given in full. Without
   `--landlords-table`, the portfolios step reads `wow_landlords_local`.
 - Existing outputs are only replaced with `--replace`, except the connections

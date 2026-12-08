@@ -204,28 +204,27 @@ docker run --rm --platform linux/amd64 -v "$PWD":/app:ro -e DATABASE_URL \
 # (which may be empty) that sql/create_bldgs_table.sql reads.
 python build_local_tables.py bldgs --suffix _local --bldgs-table wow_bldgs
 
-# wow_portfolios, linked by matching names and business addresses.
+# Connections, then two sets of edges and portfolios (see below).
 python build_local_tables.py portfolios --suffix _local \
   --landlords-table wow_landlords \
   --connections-table landlords_with_connections \
-  --portfolios-table wow_portfolios --no-splink
-
-# wow_portfolios_splink, which also links contacts that Splink resolves to the
-# same owner.
-python build_local_tables.py portfolios --suffix _local \
-  --landlords-table wow_landlords \
-  --connections-table landlords_with_connections \
-  --portfolios-suffix _splink
+  --edges-table wow_edges --watchline-edges-table watchline_edges \
+  --portfolios-table wow_portfolios \
+  --watchline-portfolios-table watchline_portfolios
 ```
 
-To get every connection as rows, build `wow_edges`. It has one row per pair of
-nodes and type (`CONNECTED_BY_NAME`, `CONNECTED_BY_ADDRESS` and
-`CONNECTED_BY_SPLINK`). Rebuild it whenever the connections table is rebuilt.
+Tables belong to whoever connects. If another role should own them, such as `wow`,
+either connect as that role or add `--role wow`.
 
-```
-python build_local_tables.py edges --suffix _local \
-  --connections-table landlords_with_connections --edges-table wow_edges
-```
+| Edges | Portfolios | Links |
+|---|---|---|
+| `wow_edges` | `wow_portfolios` | matching names and business addresses |
+| `watchline_edges` | `watchline_portfolios` | the same without address matches at shared offices, plus contacts that Splink resolves to the same owner |
+
+An edges table has one row per pair of nodes and type (`CONNECTED_BY_NAME`,
+`CONNECTED_BY_ADDRESS` and `CONNECTED_BY_SPLINK`). `--no-mask` and `--no-splink`
+change only the watchline set. The `edges` step rebuilds both edges tables from an
+existing connections table; run `portfolios` afterwards so the portfolios match.
 
 - `--suffix` is required and names any table not given in full. Without
   `--landlords-table`, the portfolios step reads `wow_landlords_local`.
@@ -235,7 +234,7 @@ python build_local_tables.py edges --suffix _local \
   `--build-arg BASE=...` if yours isn't `nyclr-geosupport:latest`.
 - The other steps need Python 3.10 with the packages in `requirements-dev.txt`.
 - Splink is on unless you pass `--no-splink`, and its results vary slightly
-  from run to run.
+  from run to run, as can Louvain splitting.
 
 ## Updating data
 

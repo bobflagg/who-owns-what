@@ -1,5 +1,6 @@
 import re
 import sys
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -39,6 +40,7 @@ def test_unsafe_suffixes_are_rejected(suffix):
 def test_portfolios_can_be_suffixed_separately():
     names = table_names("_local", "_splink")
     assert names["wow_portfolios"] == "wow_portfolios_splink"
+    assert names["watchline_portfolios"] == "watchline_portfolios_splink"
     assert names["wow_landlords"] == "wow_landlords_local"
     assert names["landlords_with_connections"] == "landlords_with_connections_local"
 
@@ -62,6 +64,15 @@ def test_landlords_table_is_rejected_for_other_steps(step, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         main()
     assert "only for the portfolios step" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("step", ["bldgs", "landlords"])
+def test_no_mask_is_rejected_for_other_steps(step, monkeypatch, capsys):
+    argv = ["x", step, "--suffix", "_local", "--no-mask"]
+    monkeypatch.setattr(sys, "argv", argv + ["--database-url", "postgres://unused"])
+    with pytest.raises(SystemExit):
+        main()
+    assert "only for these steps" in capsys.readouterr().err
 
 
 def test_bldgs_table_can_be_named_in_full():
@@ -89,6 +100,8 @@ def test_standard_names_can_be_given_in_full():
         {"connections_table": "hpd_contacts"},
         {"portfolios_table": "wow_landlords", "landlords_table": "wow_landlords"},
         {"portfolios_table": "wow_portfolios", "portfolios_suffix": "_splink"},
+        {"watchline_portfolios_table": "w", "portfolios_suffix": "_splink"},
+        {"edges_table": "wow_edges", "watchline_edges_table": "wow_edges"},
     ],
 )
 def test_conflicting_full_names_are_rejected(kwargs):
@@ -103,3 +116,44 @@ def test_portfolios_options_are_rejected_for_other_steps(option, monkeypatch, ca
     with pytest.raises(SystemExit):
         main()
     assert f"{option} is only for these steps" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "flags, mask, splink",
+    [([], True, True), (["--no-mask"], False, True), (["--no-splink"], True, False)],
+)
+def test_flags_change_only_the_watchline_edges(flags, mask, splink, monkeypatch):
+    calls = []
+
+    def fake_populate_edges_table(conn, table, connections_table, **kwargs):
+        calls.append((table, kwargs))
+
+    monkeypatch.setattr(
+        "portfoliograph.edges.populate_edges_table", fake_populate_edges_table
+    )
+    monkeypatch.setattr("psycopg2.connect", lambda url: MagicMock())
+    monkeypatch.setattr("build_local_tables.existing_tables", lambda conn, tables: [])
+    argv = ["x", "edges", "--suffix", "_x", "--database-url", "postgres://unused"]
+    monkeypatch.setattr(sys, "argv", argv + flags)
+    main()
+    assert calls == [
+        ("wow_edges_x", {}),
+        ("watchline_edges_x", {"mask_addresses": mask, "add_splink_edges": splink}),
+    ]
+
+
+@pytest.mark.parametrize("flags, roles", [([], []), (["--role", "wow"], ["wow"])])
+def test_role_is_set_before_building(flags, roles, monkeypatch):
+    calls = []
+    monkeypatch.setattr("psycopg2.connect", lambda url: MagicMock())
+    monkeypatch.setattr(
+        "build_local_tables.set_role", lambda conn, role: calls.append(role)
+    )
+    monkeypatch.setattr("build_local_tables.existing_tables", lambda conn, tables: [])
+    monkeypatch.setattr(
+        "build_local_tables.build_edges", lambda *args: calls.append("build")
+    )
+    argv = ["x", "edges", "--suffix", "_x", "--database-url", "postgres://unused"]
+    monkeypatch.setattr(sys, "argv", argv + flags)
+    main()
+    assert calls == roles + ["build"]

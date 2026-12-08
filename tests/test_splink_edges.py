@@ -4,6 +4,9 @@ import types
 
 import networkx as nx
 import pytest
+from psycopg2.extras import DictCursor
+
+from . import masktest_tables
 
 from portfoliograph.graph import ConnectedLandlordRow
 
@@ -16,6 +19,12 @@ def splink_edges(monkeypatch):
         stub = types.ModuleType("nlr")
         stub.__dict__.update(normalize_name=None, owner_index=None)
         monkeypatch.setitem(sys.modules, "nlr", stub)
+        resolve = types.ModuleType("nlr.resolve")
+        resolve.__dict__.update(DEFAULT_THRESHOLD=0.999)
+        monkeypatch.setitem(sys.modules, "nlr.resolve", resolve)
+        splink_source = types.ModuleType("nlr.splink_source")
+        splink_source.__dict__.update(AGGREGATOR_DEGREE=25)
+        monkeypatch.setitem(sys.modules, "nlr.splink_source", splink_source)
 
     from portfoliograph import splink_edges as module
 
@@ -32,7 +41,7 @@ def run(splink_edges, monkeypatch):
     """Add splink edges to a graph of `contacts`, resolving owners from `owners`."""
 
     def _run(contacts, owners, g=None):
-        monkeypatch.setattr(splink_edges, "owner_index", lambda conn: owners)
+        monkeypatch.setattr(splink_edges, "owner_index", lambda conn, **kwargs: owners)
         monkeypatch.setattr(splink_edges, "normalize_name", str.upper)
         if g is None:
             g = nx.Graph()
@@ -49,9 +58,40 @@ def contact(nodeid, name, bbls):
         name=name,
         bizaddr=f"{nodeid} MAIN ST",
         bbls=bbls,
-        name_match_info=[],
-        bizaddr_match_info=[],
     )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {
+            "threshold": 0.5,
+            "feedback": False,
+            "mask_hubs": False,
+            "aggregator_degree": 7,
+        },
+    ],
+)
+def test_options_are_passed_to_owner_index(splink_edges, monkeypatch, options):
+    calls = []
+
+    def fake_owner_index(conn, **kwargs):
+        calls.append((conn, kwargs))
+        return {}
+
+    monkeypatch.setattr(splink_edges, "owner_index", fake_owner_index)
+    conn = object()
+
+    splink_edges.add_to_graph(nx.Graph(), [], conn, **options)
+
+    defaults = {
+        "threshold": splink_edges.DEFAULT_THRESHOLD,
+        "feedback": True,
+        "mask_hubs": True,
+        "aggregator_degree": splink_edges.AGGREGATOR_DEGREE,
+    }
+    assert calls == [(conn, {**defaults, **options})]
 
 
 def test_same_owner_nodes_get_one_splink_edge(run):
@@ -104,3 +144,34 @@ def test_no_duplicate_edges_are_added(run):
 
     assert added == 0
     assert g.number_of_edges() == 3
+
+
+def test_masked_pair_is_a_splink_pair_only_on_the_watchline_side(
+    db, splink_edges, monkeypatch
+):
+    owners = {("PAT DOE", "0000000000"): 100, ("PATRICK DOE", "0000000001"): 100}
+    monkeypatch.setattr(splink_edges, "owner_index", lambda conn, **kwargs: owners)
+    monkeypatch.setattr(splink_edges, "normalize_name", str.upper)
+
+    with db.connect() as conn:
+        cur = conn.cursor(cursor_factory=DictCursor)
+        masktest_tables.create_connections(
+            cur,
+            [
+                ("PAT DOE", "575 FIFTH AVENUE", "", "10017"),
+                ("PATRICK DOE", "575 FIFTH AVENUE", "", "10017"),
+            ],
+        )
+        wow = masktest_tables.graph(cur, masktest_tables.EDGES)
+        watchline = masktest_tables.graph(
+            cur,
+            masktest_tables.WATCHLINE_EDGES,
+            mask_addresses=True,
+            add_splink_edges=True,
+        )
+        conn.rollback()
+
+    assert [kind for _, _, kind in wow.edges(data="type")] == ["bizaddr"]
+    assert list(watchline.edges(data=True)) == [
+        (1, 2, {"type": "splink", "weight": splink_edges.SPLINK_WEIGHT})
+    ]

@@ -29,17 +29,13 @@ class PortfolioRow(NamedTuple):
 
 def iter_portfolio_rows(
     conn,
-    add_splink_edges: bool = True,
-    landlords_table: str = "wow_landlords",
+    edges_table: str = "wow_edges",
     connections_table: str = "landlords_with_connections",
 ) -> Iterable[PortfolioRow]:
     cur = conn.cursor(cursor_factory=DictCursor)
 
     g = graph.build_graph(
-        cur,
-        add_splink_edges=add_splink_edges,
-        landlords_table=landlords_table,
-        connections_table=connections_table,
+        cur, edges_table=edges_table, connections_table=connections_table
     )
 
     # For each "connected component" (starting portfolio) we check if it's above
@@ -91,16 +87,12 @@ def populate_portfolios_table(
     conn,
     batch_size=5000,
     table="wow_portfolios",
-    add_splink_edges: bool = True,
-    landlords_table: str = "wow_landlords",
+    edges_table: str = "wow_edges",
     connections_table: str = "landlords_with_connections",
 ):
     with conn.cursor() as cursor:
         rows = iter_portfolio_rows(
-            conn,
-            add_splink_edges=add_splink_edges,
-            landlords_table=landlords_table,
-            connections_table=connections_table,
+            conn, edges_table=edges_table, connections_table=connections_table
         )
         for chunk in grouper(batch_size, rows):
             # https://stackoverflow.com/a/10147451

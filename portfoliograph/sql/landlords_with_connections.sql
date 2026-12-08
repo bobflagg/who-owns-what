@@ -16,20 +16,92 @@
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 
+-- Shared offices (management companies, registered agents, mail drops) put
+-- unrelated landlords at one address. Nodes at an address listed in the
+-- temporary table `masked_addresses` get `is_masked`; their matches are all
+-- kept here, and create_edges_table.sql can leave out the address ones. The
+-- table is loaded by "portfoliograph/masked_addresses.py".
+
+-- "network" entries are a bizaddr, including any apt, without ", CITY NY".
+CREATE OR REPLACE FUNCTION pg_temp.network_address_key(address text)
+RETURNS text AS $$
+	SELECT btrim(regexp_replace(
+		regexp_replace(upper(btrim(address)), ',\s*[A-Z ]+\s+NY\s*$', ''),
+		'\s+', ' ', 'g'
+	))
+$$ LANGUAGE sql IMMUTABLE;
+
+-- "mail_drop" entries are a whole building (house number and street), spelled
+-- differently from Geosupport's output, so both sides get normalized. An entry
+-- with a city_state is only for rows without a ZIP in that city.
+CREATE OR REPLACE FUNCTION pg_temp.building_address_key(address text)
+RETURNS text AS $$
+DECLARE
+	key text := upper(address);
+	spelling text[];
+BEGIN
+	key := replace(key, '-', ' ');
+	key := regexp_replace(key, '[^\w\s]', '', 'g');
+	key := btrim(regexp_replace(key, '\s+', ' ', 'g'));
+	key := regexp_replace(key, '\m(\d+)(ST|ND|RD|TH)\M', '\1', 'g');
+	FOREACH spelling SLICE 1 IN ARRAY ARRAY[
+		['STREET', 'ST'], ['AVENUE', 'AVE'], ['ROAD', 'RD'], ['BOULEVARD', 'BLVD'],
+		['PLACE', 'PL'], ['DRIVE', 'DR'], ['COURT', 'CT'], ['LANE', 'LN'],
+		['TERRACE', 'TER'], ['PARKWAY', 'PKWY'], ['HIGHWAY', 'HWY'], ['SQUARE', 'SQ'],
+		['PENN PLAZA', 'PENNSYLVANIA PLAZA']
+	] LOOP
+		key := regexp_replace(key, '\m' || spelling[1] || '\M', spelling[2], 'g');
+	END LOOP;
+	RETURN regexp_replace(key, '^ONE ', '1 ');
+END
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+
 DROP TABLE IF EXISTS landlords_grouped;
 CREATE TEMPORARY TABLE IF NOT EXISTS landlords_grouped AS (
-	SELECT 
-		row_number() OVER () AS nodeid,
-		name,
-		bizaddr,
-		bizhousestreet,
-		bizapt,
-		regexp_replace(bizapt, '\D','','g') AS bizaptnum,
-		bizzip,
-		array_agg(bbl) AS bbls
-	FROM wow_landlords
-	WHERE bbl IS NOT NULL
-	GROUP BY name, bizaddr, bizhousestreet, bizapt, bizaptnum, bizzip
+	SELECT
+		grouped.*,
+		coalesce(
+			pg_temp.network_address_key(bizaddr) IN (
+				SELECT pg_temp.network_address_key(address)
+				FROM masked_addresses WHERE source = 'network'
+			)
+			OR (pg_temp.building_address_key(bizhousestreet), coalesce(bizzip, '')) IN (
+				SELECT pg_temp.building_address_key(address), zip
+				FROM masked_addresses WHERE source = 'mail_drop' AND city_state = ''
+			)
+			OR (
+				coalesce(bizzip, '') = ''
+				AND (
+					pg_temp.building_address_key(bizhousestreet),
+					-- The "CITY STATE" after the last comma.
+					btrim(regexp_replace(upper(regexp_replace(bizaddr, '^.*,', '')), '\s+', ' ', 'g'))
+				) IN (
+					SELECT pg_temp.building_address_key(address), city_state
+					FROM masked_addresses WHERE source = 'mail_drop' AND city_state != ''
+				)
+			),
+			false
+		) AS is_masked
+	FROM (
+		SELECT 
+			-- Ordered by the grouping columns, so rebuilding from the same
+			-- wow_landlords gives the same ids.
+			row_number() OVER (
+				ORDER BY name COLLATE "C", bizaddr COLLATE "C",
+					bizhousestreet COLLATE "C", bizapt COLLATE "C", bizzip COLLATE "C"
+			) AS nodeid,
+			name,
+			bizaddr,
+			bizhousestreet,
+			bizapt,
+			regexp_replace(bizapt, '\D','','g') AS bizaptnum,
+			bizzip,
+			array_agg(bbl) AS bbls
+		FROM wow_landlords
+		WHERE bbl IS NOT NULL
+		GROUP BY name, bizaddr, bizhousestreet, bizapt, bizaptnum, bizzip
+	) AS grouped
 );
 
 CREATE INDEX ON landlords_grouped (nodeid);
@@ -84,7 +156,7 @@ WITH matched_names AS (
 	-- difference is "unit 12" vs "suite 12" or apt is missing entirely, since
 	-- the geocoder standardization can't be applied to apt and these minor
 	-- differences or missing values are common. We then also calculate the
-	-- similarity between names for these address match cases. 
+	-- similarity between names for these address match cases.
     SELECT
         orig.nodeid,
         matched.nodeid AS match_nodeid,
@@ -114,10 +186,9 @@ SELECT
 	bizaddr,
 	bbls,
 	n.name_match_info,
-	b.bizaddr_match_info
+	b.bizaddr_match_info,
+	l.is_masked
 FROM landlords_grouped AS l
 LEFT JOIN matched_names_agg AS n USING(nodeid)
 LEFT JOIN matched_bizaddrs_agg AS b USING(nodeid)
 ORDER BY nodeid;
-
-SELECT * FROM landlords_with_connections;

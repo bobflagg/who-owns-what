@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 from typing import Literal, NamedTuple, Any, Tuple, Dict, List
 from pathlib import Path
 
+from portfoliograph.edges import populate_edges_table
+from portfoliograph.graph import build_connections_table
 from portfoliograph.table import (
     export_portfolios_table_json,
     populate_portfolios_table,
@@ -224,7 +226,11 @@ class NycDbBuilder:
             print(f"Running {sqlpath.name}...")
             self.run_sql_file(sqlpath)
 
+        # The original WoW portfolios: no address masking and no Splink.
         with self.conn:
+            with self.conn.cursor() as cur:
+                build_connections_table(cur)
+            populate_edges_table(self.conn)
             populate_portfolios_table(self.conn)
 
         for sqlpath in get_sqlfile_paths("post"):

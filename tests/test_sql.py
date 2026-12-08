@@ -45,13 +45,15 @@ from .factories.pluto_latest import PlutoLatest
 from .factories.real_property_master import RealPropertyMaster
 from .factories.real_property_legals import RealPropertyLegals
 
-from portfoliograph.graph import build_graph
+from portfoliograph.edges import populate_edges_table
+from portfoliograph.graph import build_connections_table, build_graph
 from portfoliograph.table import (
     iter_portfolio_rows,
     populate_portfolios_table,
     export_portfolios_table_json,
 )
 from ocaevictions.table import OcaConfig, populate_oca_tables
+from . import masktest_tables
 
 # This test suite defines two landlords:
 #
@@ -424,7 +426,9 @@ class TestSQL:
         with self.db.connect() as conn:
             cur = conn.cursor(cursor_factory=DictCursor)
             with freezegun.freeze_time("2018-01-01"):
-                g = build_graph(cur, add_splink_edges=False)
+                build_connections_table(cur)
+                populate_edges_table(conn)
+                g = build_graph(cur)
             nodes_data = [node[1] for node in g.nodes(data=True)]
             node_data = list(filter(lambda x: "1000010002" in x["bbls"], nodes_data))[0]
             assert node_data == {
@@ -439,8 +443,14 @@ class TestSQL:
 
             assert len(list(nx.connected_components(g))) == 3
 
+    def build_edges_tables(self, conn):
+        with conn.cursor() as cur:
+            build_connections_table(cur)
+        populate_edges_table(conn)
+
     def test_iter_portfolio_rows_works(self):
         with self.db.connect() as conn:
+            self.build_edges_tables(conn)
             rows = [row for row in iter_portfolio_rows(conn)]
         row = list(filter(lambda x: "1000010002" in x.bbls, rows))
         assert row[0].landlord_names == ["BOOP JONES"]
@@ -449,6 +459,7 @@ class TestSQL:
         # This test has side effect from populate_portfolios_table
         with self.db.connect() as conn:
             with freezegun.freeze_time("2018-01-01"):
+                self.build_edges_tables(conn)
                 populate_portfolios_table(conn)
         r = self.query_one(
             f"""SELECT landlord_names
@@ -546,6 +557,7 @@ class TestSQL:
         with self.db.connect() as conn:
             f = StringIO()
             with freezegun.freeze_time("2018-01-01"):
+                self.build_edges_tables(conn)
                 export_portfolios_table_json(conn, f)
 
             # Ideally we'd actually do a snapshot test here,
@@ -553,3 +565,150 @@ class TestSQL:
             # lists will be deterministic, so for now we'll
             # just leave it as a smoke test... -AV
             json.loads(f.getvalue())
+
+
+# Pairs of rows (name, house and street, apt, zip), one case each.
+MASKED_PAIRS = {
+    "network": [
+        ("ANN ONE", "909 THIRD AVENUE", "11 FL", "10022"),
+        ("BOB TWO", "909 THIRD AVENUE", "11 FL", "10022"),
+    ],
+    # Only the suite is listed, but a missing apt would otherwise match it.
+    "network_suite_and_no_apt": [
+        ("CAL THREE", "1995 BROADWAY", "201", "00000"),
+        ("DEE FOUR", "1995 BROADWAY", "", "00000"),
+    ],
+    # Listed as "575 FIFTH AVE".
+    "mail_drop": [
+        ("EVE FIVE", "575 FIFTH AVENUE", "", "10017"),
+        ("FAY SIX", "575 FIFTH AVENUE", "", "10017"),
+    ],
+    # Listed as "7 PENNSYLVANIA PLAZA".
+    "penn": [
+        ("GUS SEVEN", "7 PENN PLAZA", "1100", "10001"),
+        ("HAL EIGHT", "7 PENN PLAZA", "", "10001"),
+    ],
+    "pennsylvania": [
+        ("IDA NINE", "7 PENNSYLVANIA PLAZA", "STE 6", "10001"),
+        ("JAN TEN", "7 PENNSYLVANIA PLAZA", "", "10001"),
+    ],
+}
+
+UNMASKED_PAIRS = {
+    "unlisted": [
+        ("KIM ELEVEN", "26 DELAVAN STREET", "", "11231"),
+        ("LOU TWELVE", "26 DELAVAN STREET", "", "11231"),
+    ],
+    "mail_drop_in_another_zip": [
+        ("MAE THIRTEEN", "575 FIFTH AVENUE", "", "99999"),
+        ("NED FOURTEEN", "575 FIFTH AVENUE", "", "99999"),
+    ],
+}
+
+# The same name at a masked address, so only the name match remains.
+NAMESAKES = [
+    ("OLA FIFTEEN", "909 THIRD AVENUE", "20 FL", "10022"),
+    ("OLA FIFTEEN", "909 THIRD AVENUE", "21 FL", "10022"),
+]
+
+
+class TestAddressMasking:
+    PAIRS = {**MASKED_PAIRS, **UNMASKED_PAIRS, "namesakes": NAMESAKES}
+    ROWS = [row for pair in PAIRS.values() for row in pair]
+
+    def case_of(self, g, a, b):
+        """The case two nodes belong to, or None if they're from different ones."""
+        cases = set()
+        for node in (a, b):
+            [bbl] = g.nodes[node]["bbls"]
+            cases.add(list(self.PAIRS)[int(bbl) // 2])
+        return cases.pop() if len(cases) == 1 else None
+
+    def build(self, db, table, **kwargs):
+        with db.connect() as conn:
+            cur = conn.cursor(cursor_factory=DictCursor)
+            masktest_tables.create_connections(cur, self.ROWS)
+            g = masktest_tables.graph(cur, table, **kwargs)
+            conn.rollback()
+        return g
+
+    def edges(self, g):
+        return sorted(
+            (str(self.case_of(g, a, b)), kind) for a, b, kind in g.edges(data="type")
+        )
+
+    def test_masked_addresses_do_not_link_landlords(self, db):
+        g = self.build(db, masktest_tables.WATCHLINE_EDGES, mask_addresses=True)
+        assert len(g.nodes) == len(self.ROWS)
+        assert self.edges(g) == sorted(
+            [(case, "bizaddr") for case in UNMASKED_PAIRS] + [("namesakes", "name")]
+        )
+
+    def test_unmasked_edges_keep_every_address_match(self, db):
+        g = self.build(db, masktest_tables.EDGES)
+        linked = {self.case_of(g, a, b) for a, b in g.edges}
+        assert set(self.PAIRS) <= linked
+
+    def test_name_edge_wins_over_address_edge(self, db):
+        rows = [
+            ("PAT DOE", "26 DELAVAN STREET", "1", "11231"),
+            ("PAT DOE", "26 DELAVAN STREET", "", "11231"),
+        ]
+        with db.connect() as conn:
+            cur = conn.cursor(cursor_factory=DictCursor)
+            masktest_tables.create_connections(cur, rows)
+            g = masktest_tables.graph(cur, masktest_tables.EDGES)
+            cur.execute(f"SELECT edge_type FROM {masktest_tables.EDGES} ORDER BY 1")
+            types = [row[0] for row in cur.fetchall()]
+            conn.rollback()
+        assert types == ["CONNECTED_BY_ADDRESS", "CONNECTED_BY_NAME"]
+        [(_, _, data)] = g.edges(data=True)
+        assert data["type"] == "name"
+        assert type(data["weight"]) is float
+
+    @pytest.mark.parametrize(
+        "housestreet, zipcode, city_state, masked",
+        [
+            # Spellings added to the exported list.
+            ("178 WALWORTH STREET", "11205", "BROOKLYN NY", True),
+            ("228 PARK AVENUE SOUTH", "10003", "MANHATTAN NY", True),
+            # Blank ZIPs are only masked in the listed city.
+            ("20 TUCKAHOE ROAD", "", "Y NY", True),
+            ("3 WEST MAIN STREET", "", "E NY", True),
+            ("3 WEST MAIN STREET", "", "BAY SHORE NY", False),
+            ("3 WEST MAIN STREET", "11706", "E NY", False),
+        ],
+    )
+    def test_additions(self, db, housestreet, zipcode, city_state, masked):
+        with db.connect() as conn:
+            cur = conn.cursor(cursor_factory=DictCursor)
+            masktest_tables.create_landlords(
+                cur, [("PAT DOE", housestreet, "", zipcode)]
+            )
+            cur.execute(
+                f"UPDATE {masktest_tables.LANDLORDS} SET bizaddr = %s",
+                (f"{housestreet}, {city_state}",),
+            )
+            build_connections_table(
+                cur,
+                landlords_table=masktest_tables.LANDLORDS,
+                connections_table=masktest_tables.CONNECTIONS,
+            )
+            cur.execute(f"SELECT is_masked FROM {masktest_tables.CONNECTIONS}")
+            [(is_masked,)] = cur.fetchall()
+            conn.rollback()
+        assert is_masked is masked
+
+    def test_nodeids_do_not_depend_on_row_order(self, db):
+        def nodeids(conn, rows):
+            cur = conn.cursor(cursor_factory=DictCursor)
+            masktest_tables.create_connections(cur, rows)
+            cur.execute(
+                f"SELECT name, bizaddr, nodeid FROM {masktest_tables.CONNECTIONS}"
+            )
+            result = sorted(tuple(row) for row in cur.fetchall())
+            conn.rollback()
+            return result
+
+        with db.connect() as conn:
+            assert nodeids(conn, self.ROWS) == nodeids(conn, self.ROWS[::-1])

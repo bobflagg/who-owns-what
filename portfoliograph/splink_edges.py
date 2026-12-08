@@ -27,6 +27,8 @@ from collections import Counter, defaultdict
 
 import networkx as nx
 from nlr import normalize_name, owner_index
+from nlr.resolve import DEFAULT_THRESHOLD
+from nlr.splink_source import AGGREGATOR_DEGREE
 
 # Two tuning levers, both safe (edges only ever ADD, never remove):
 #   * SPLINK_WEIGHT — outweighs name (~1.5) / address (~1.0) links so Louvain keeps a
@@ -36,15 +38,34 @@ from nlr import normalize_name, owner_index
 SPLINK_WEIGHT = 10.0
 
 
-def add_to_graph(g: nx.Graph, contacts, conn, weight: float = SPLINK_WEIGHT) -> int:
+def add_to_graph(
+    g: nx.Graph,
+    contacts,
+    conn,
+    weight: float = SPLINK_WEIGHT,
+    *,
+    threshold: float = DEFAULT_THRESHOLD,
+    feedback: bool = True,
+    mask_hubs: bool = True,
+    aggregator_degree: int = AGGREGATOR_DEGREE,
+) -> int:
     """Add ``type="splink"`` edges between graph nodes that resolve to the same owner.
 
     ``contacts`` are the ``ConnectedLandlordRow`` rows already loaded into ``g`` (node id
     == ``contact.nodeid``). We resolve owners from ``hpd_contacts`` and map each graph
     node to an owner by an exact ``(owner name, bbl)`` join — both sides carry it, from
     the same HPD registration — then add a clique per owner. Returns edges added.
+
+    ``threshold``, ``feedback``, ``mask_hubs`` and ``aggregator_degree`` are passed to
+    ``nlr.owner_index``.
     """
-    owners = owner_index(conn)  # {(NAME, bbl): owner_id}
+    owners = owner_index(
+        conn,
+        threshold=threshold,
+        feedback=feedback,
+        mask_hubs=mask_hubs,
+        aggregator_degree=aggregator_degree,
+    )  # {(NAME, bbl): owner_id}
 
     # Map each node to an owner via the plurality owner across its bbls.
     node_owner = {}

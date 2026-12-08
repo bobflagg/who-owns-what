@@ -1,0 +1,199 @@
+source,address,zip,kind
+network,244 WEST 54 STREET 702,,
+network,909 THIRD AVENUE 11 FL,,
+network,87-14 116 STREET,,
+network,55 NASSAU AVENUE 3A2,,
+network,1330 EASTERN PARKWAY 6A,,
+network,31 SPENCER STREET 503,,
+network,210 EAST 23 STREET 5 FL,,
+network,"211 BOULEVARD OF THE AMERICAS STE, L NJ",,
+network,670 FLUSHING AVENUE 313,,
+network,1369 65 STREET BSMT,,
+network,455 PARK AVENUE,,
+network,4205 EIGHTH AVENUE,,
+network,1049 EAST 15 STREET,,
+network,5804A TYNDALL AVENUE,,
+network,1245 51 STREET,,
+network,704 DEKALB AVENUE,,
+network,156 WEST 56 STREET 6 FL,,
+network,271 MADISON AVENUE 1200,,
+network,225 WEST 35 STREET 14 FL,,
+network,43-10 11 STREET,,
+network,575 FIFTH AVENUE 9 FL,,
+network,641 LEXINGTON AVENUE 10 FL,,
+network,254 WEST 31 STREET FLOOR,,
+network,334 EAST 35 STREET,,
+network,9 EAST 38 STREET 6 FL,,
+network,909 THIRD AVENUE,,
+network,254 WEST 31 STREET 6,,
+network,254 WEST 31 STREET,,
+network,1499 CONEY ISLAND AVENUE,,
+network,1036 LAFAYETTE AVENUE,,
+network,9920 FOURTH AVENUE 305,,
+network,7 PENN PLAZA 601,,
+network,7 PENNSYLVANIA PLAZA STE 6,,
+network,50 WEST 17 STREET 6 FL,,
+network,770 LEXINGTON AVENUE 7 FL,,
+network,109-15 14 AVENUE,,
+network,8 WEST 36 STREET 8 FL,,
+network,45 WEST 21 STREET 402,,
+network,3900 12 AVENUE,,
+network,50 WEST 17 STREET,,
+network,740 SAINT NICHOLAS AVENUE,,
+network,1995 BROADWAY 201,,
+network,6 EAST 39 STREET 1204,,
+network,3 WEST MAIN STREET 205,,
+network,770 LEXINGTON AVENUE 5 FL,,
+network,770 LEXINGTON AVENUE,,
+network,8027 THIRD AVENUE,,
+network,5215 SEVENTH AVENUE,,
+network,270 MALCOLM X BOULEVARD BSMT,,
+network,1 UNION SQUARE WEST 4 FL,,
+network,88 RIVINGTON STREET,,
+network,80 LIVINGSTON STREET,,
+network,152 WEST 57 STREET 12 FL,,
+network,188 PULASKI,,
+network,230 NORTH SIXTH STREET STORE,,
+network,7 FRONT STREET 2 FL,,
+network,141-50 85 ROAD,,
+network,120 BROADWAY 22 FL,,
+network,120 BROADWAY STE,,
+network,263 WEST 38 STREET 15E,,
+network,178 WALWORTH STREET,,
+network,1430 BROADWAY 505,,
+network,872 MADISON AVENUE 2A,,
+network,1702 EAST FIFTH STREET 3 FL,,
+network,101 AVENUE OF THE AMERICAS 9 FL,,
+network,1601 BRONXDALE AVENUE 201,,
+network,119 PONDFIELD ROAD 250,,
+network,20 TUCKAHOE ROAD,,
+network,610 MANHATTAN AVENUE,,
+network,136 EAST 57 STREET 14 FL,,
+network,209 EMPIRE BOULEVARD,,
+network,159-21 CROSSBAY BOULEVARD,,
+network,22 WEST 21 STREET 10 FL,,
+network,42-14 ASTORIA BOULEVARD,,
+network,254 WEST 31 STREET 6 FL,,
+network,38-15 149 STREET OFFICE,,
+mail_drop,418 BROADWAY,12207,registered_agent
+mail_drop,80 STATE ST,12207,registered_agent
+mail_drop,28 LIBERTY ST,10005,registered_agent
+mail_drop,7014 13TH AVE,11228,registered_agent
+mail_drop,54 STATE ST,12207,registered_agent
+mail_drop,90 STATE ST,12207,registered_agent
+mail_drop,41 STATE ST,12207,registered_agent
+mail_drop,1967 WEHRLE DR,14221,registered_agent
+mail_drop,228 PARK AVE S,10003,unknown
+mail_drop,99 WASHINGTON AVE,12260,registered_agent
+mail_drop,122 EAST 42ND ST,10168,registered_agent
+mail_drop,1 MAIDEN LANE,10038,law_firm
+mail_drop,42 BROADWAY,10004,registered_agent
+mail_drop,600 MAMARONECK AVE,10528,registered_agent
+mail_drop,11 BROADWAY,10004,registered_agent
+mail_drop,ONE COMMERCE PLAZA,12210,registered_agent
+mail_drop,187 WOLF RD,12205,registered_agent
+mail_drop,447 BROADWAY,10013,registered_agent
+mail_drop,199 LEE AVE,11211,unknown
+mail_drop,45 JOHN ST,10038,unknown
+mail_drop,25 ROBERT PITT DR,10952,registered_agent
+mail_drop,45 MAIN ST,11201,registered_agent
+mail_drop,1060 BROADWAY,12204,registered_agent
+mail_drop,1218 CENTRAL AVE,12205,registered_agent
+mail_drop,2804 GATEWAY OAKS DR,95833,registered_agent
+mail_drop,10 BANK ST,10606,registered_agent
+mail_drop,99 WALL ST,10005,unknown
+mail_drop,99 WASHINGTON AVE,12210,registered_agent
+mail_drop,600 BROADWAY,12207,registered_agent
+mail_drop,100 MERRICK RD,11570,unknown
+mail_drop,1 ROCKEFELLER PLAZA,10020,registered_agent
+mail_drop,911 CENTRAL AVE,12206,unknown
+mail_drop,1274 49TH ST,11219,unknown
+mail_drop,5308 13TH AVE,11219,unknown
+mail_drop,225 BROADWAY,10007,unknown
+mail_drop,420 LEXINGTON AVE,10170,unknown
+mail_drop,5014 16TH AVE,11204,unknown
+mail_drop,ONE COMMERCE PLAZA 99 WASHINGTON AVE,12210,registered_agent
+mail_drop,670 MYRTLE AVE,11205,unknown
+mail_drop,244 FIFTH AVE,10001,unknown
+mail_drop,350 FIFTH AVE,10118,unknown
+mail_drop,350 NORTHERN BLVD,12204,unknown
+mail_drop,4403 15TH AVE,11219,unknown
+mail_drop,320 ROEBLING ST,11211,unknown
+mail_drop,120 BROADWAY,,unknown
+mail_drop,183 WILSON ST,11211,unknown
+mail_drop,60 EAST 42ND ST,10165,unknown
+mail_drop,3000 MARCUS AVE,11042,unknown
+mail_drop,5314 16TH AVE,11204,unknown
+mail_drop,122 E 42ND ST,10168,registered_agent
+mail_drop,266 BROADWAY,11211,unknown
+mail_drop,543 BEDFORD AVE,11211,unknown
+mail_drop,244 5TH AVE,10001,unknown
+mail_drop,277 PARK AVE,10017,registered_agent
+mail_drop,26 COURT ST,11242,unknown
+mail_drop,575 FIFTH AVE,10017,management_office
+mail_drop,99 PARK AVE,10016,management_office
+mail_drop,1735 PARK AVE,10035,management_office
+mail_drop,909 THIRD AVE,10022,management_office
+mail_drop,87 14 116TH ST,11418,management_office
+mail_drop,770 LEXINGTON AVE,10065,management_office
+mail_drop,625 BROADWAY,10012,management_office
+mail_drop,156 WEST 56TH ST,10019,management_office
+mail_drop,254 WEST 31ST ST,10001,management_office
+mail_drop,8 WEST 36TH ST,10018,management_office
+mail_drop,210 EAST 23RD ST,10010,management_office
+mail_drop,225 WEST 35TH ST,10001,management_office
+mail_drop,455 PARK AVE,11205,management_office
+mail_drop,9 EAST 38TH ST,10016,management_office
+mail_drop,1430 BROADWAY,10018,management_office
+mail_drop,5804A TYNDALL AVE,10471,management_office
+mail_drop,109 15 14TH AVE,11356,management_office
+mail_drop,1499 CONEY ISLAND AVE,11230,management_office
+mail_drop,1601 BRONXDALE AVE,10462,management_office
+mail_drop,271 MADISON AVE,10016,management_office
+mail_drop,50 WEST 17TH ST,10011,management_office
+mail_drop,31 SPENCER ST,11205,management_office
+mail_drop,1995 BROADWAY,10023,management_office
+mail_drop,22 WEST 21ST ST,10010,management_office
+mail_drop,43 10 11TH ST,11101,management_office
+mail_drop,136 EAST 57TH ST,10022,management_office
+mail_drop,55 NASSAU AVE,11222,management_office
+mail_drop,244 WEST 54TH ST,10019,management_office
+mail_drop,120 BROADWAY,10271,management_office
+mail_drop,1049 EAST 15TH ST,11230,management_office
+mail_drop,ONE UNION SQUARE WEST,10003,management_office
+mail_drop,152 WEST 57TH ST,10019,management_office
+mail_drop,501 SURF AVE,11224,management_office
+mail_drop,141 50 85TH RD,11435,management_office
+mail_drop,6 EAST 39TH ST,10016,management_office
+mail_drop,670 FLUSHING AVE,11206,management_office
+mail_drop,334 EAST 35TH ST,11203,management_office
+mail_drop,1369 65TH ST,11219,management_office
+mail_drop,4205 EIGHTH AVE,11232,management_office
+mail_drop,1330 EASTERN PARKWAY,11233,management_office
+mail_drop,8027 THIRD AVE,11209,management_office
+mail_drop,1702 EAST FIFTH ST,11223,management_office
+mail_drop,9920 FOURTH AVE,11209,management_office
+mail_drop,45 WEST 21ST ST,10010,management_office
+mail_drop,872 MADISON AVE,10021,management_office
+mail_drop,1036 LAFAYETTE AVE,11221,management_office
+mail_drop,3397 EAST TREMONT AVE,10461,management_office
+mail_drop,1261 39TH ST,11218,management_office
+mail_drop,230 NORTH SIXTH ST,11211,management_office
+mail_drop,38 15 149TH ST,11354,management_office
+mail_drop,3 WEST MAIN ST,10523,management_office
+mail_drop,13 WEST 38TH ST,10018,management_office
+mail_drop,740 SAINT NICHOLAS AVE,10031,management_office
+mail_drop,7 FRONT ST,11201,management_office
+mail_drop,178 WALWORTH,11205,management_office
+mail_drop,188 PULASKI,11206,management_office
+mail_drop,3900 12TH AVE,11218,management_office
+mail_drop,101 AVE OF THE AMERICAS,10013,management_office
+mail_drop,270 MALCOLM X BLVD,10027,management_office
+mail_drop,88 RIVINGTON ST,10002,management_office
+mail_drop,263 WEST 38TH ST,10018,management_office
+mail_drop,80 LIVINGSTON ST,11201,management_office
+mail_drop,641 LEXINGTON AVE,10022,unknown
+mail_drop,610 MANHATTAN AVE,11222,management_office
+mail_drop,42 14 ASTORIA BLVD,11103,management_office
+mail_drop,7 PENNSYLVANIA PLAZA,10001,unknown
+mail_drop,20 TUCKAHOE RD,10710,unknown

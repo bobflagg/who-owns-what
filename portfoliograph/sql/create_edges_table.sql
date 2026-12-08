@@ -1,7 +1,8 @@
 -- Every connection between the nodes of landlords_with_connections, one row per
--- pair and type, with the lower nodeid as the source. Unlike the graphs in
--- wow_portfolios, a pair keeps all of its types, and no edges are lost to
--- portfolio splitting. CONNECTED_BY_SPLINK rows are added by
+-- pair and type, with the lower nodeid as the source. A pair keeps all of its
+-- types here; the portfolio graphs are built from this table and use only one.
+-- The `mask` parameter leaves out address matches where either node is at a
+-- masked address (name matches stay). CONNECTED_BY_SPLINK rows are added by
 -- "portfoliograph/edges.py". The nodeids are only meaningful for the
 -- landlords_with_connections table these were built from.
 DROP TABLE IF EXISTS wow_edges;
@@ -17,17 +18,25 @@ CREATE TABLE wow_edges (
 
 INSERT INTO wow_edges
 SELECT
-    least(nodeid, (match->>'nodeid')::bigint),
-    greatest(nodeid, (match->>'nodeid')::bigint),
+    least(node.nodeid, other.nodeid),
+    greatest(node.nodeid, other.nodeid),
     edge_type,
     max((match->>'weight')::numeric)
-FROM landlords_with_connections
+FROM landlords_with_connections AS node
 CROSS JOIN LATERAL (
     VALUES
-        ('CONNECTED_BY_NAME', name_match_info),
-        ('CONNECTED_BY_ADDRESS', bizaddr_match_info)
+        ('CONNECTED_BY_NAME', node.name_match_info),
+        ('CONNECTED_BY_ADDRESS', node.bizaddr_match_info)
 ) AS matches(edge_type, info)
 CROSS JOIN LATERAL json_array_elements(info) AS match
+JOIN landlords_with_connections AS other
+    ON other.nodeid = (match->>'nodeid')::bigint
+WHERE NOT (
+    %(mask)s
+    AND edge_type = 'CONNECTED_BY_ADDRESS'
+    -- Either node, since a missing apt matches any suite.
+    AND (node.is_masked OR other.is_masked)
+)
 GROUP BY 1, 2, 3;
 
 CREATE INDEX ON wow_edges (target_nodeid);

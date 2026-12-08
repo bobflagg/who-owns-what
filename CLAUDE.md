@@ -13,8 +13,9 @@ Read in this order:
 4. `portfoliograph/splink_edges.py`: the Splink edges
 5. `portfoliograph/table.py`: writing the portfolios
 
-Also in `portfoliograph/`: `standardize.py` (Geosupport), `edges.py` (writes `wow_edges`),
-`table_names.py` (renames tables in SQL), `landlord_index.py` (Algolia search, not linking).
+Also in `portfoliograph/`: `standardize.py` (Geosupport), `edges.py` (writes the edges tables
+the graphs are built from), `masked_addresses.py` (shared offices), `table_names.py`
+(renames tables in SQL), `landlord_index.py` (Algolia search, not linking).
 Table definitions are split between `sql/` and `portfoliograph/sql/`.
 
 ## Out of scope unless asked
@@ -25,11 +26,11 @@ Table definitions are split between `sql/` and `portfoliograph/sql/`.
 
 ## Data
 
-- The local `watchline` database is read-only for this work. Do not write to it.
-- These write to the database: every `build_local_tables.py` step, `dbtool.py builddb` and
-  `exportgraph`, and `build_graph()`.
-- `docs/WATCHLINE.md` covers refreshing that database, only when asked. Its `make` targets
-  exist only on the `watchline` branch.
+- The local `watchline` database may be written with `build_local_tables.py`.
+- These write to the database: every `build_local_tables.py` step, `dbtool.py builddb`,
+  `build_connections_table()`, `populate_edges_table()` and `populate_portfolios_table()`.
+- `docs/WATCHLINE.md` (untracked, not for this branch) covers refreshing that database.
+  Do not read it, edit it, or add it to git.
 - Portfolio results can vary between runs (Splink, and unseeded Louvain). Say so when
   comparing counts.
 - Before renaming a table, check `RENAMED` in `build_local_tables.py` and search `sql/`,
@@ -54,4 +55,6 @@ database, so never point it at `watchline`.
 
 - Do not commit unless asked.
 - Never commit `.env`.
+- `ignore-this-directory/` is off limits. Do not read, search, list, edit, or add it to git,
+  and do not use it as a source for anything.
 - Say which tables a SQL change affects before making it.

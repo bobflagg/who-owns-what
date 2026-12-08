@@ -3,10 +3,19 @@ from typing import Any, Dict, Callable, Iterator, List, NamedTuple
 from collections import Counter
 import networkx as nx
 
+from .masked_addresses import load_masked_addresses
 from .table_names import rename_tables
 
 
 SQL_DIR = Path(__file__).parent.resolve() / "sql"
+
+
+# Lowest priority last: a pair with several types of edge uses the first one.
+EDGE_TYPES = {
+    "CONNECTED_BY_NAME": "name",
+    "CONNECTED_BY_ADDRESS": "bizaddr",
+    "CONNECTED_BY_SPLINK": "splink",
+}
 
 
 class ConnectedLandlordRow(NamedTuple):
@@ -14,34 +23,49 @@ class ConnectedLandlordRow(NamedTuple):
     name: str
     bizaddr: str
     bbls: List[str]
-    name_match_info: List[Dict[str, float]]
-    bizaddr_match_info: List[Dict[str, float]]
 
 
-def build_graph(
-    dict_cursor,
-    add_splink_edges: bool = True,
+def build_connections_table(
+    cursor,
     landlords_table: str = "wow_landlords",
     connections_table: str = "landlords_with_connections",
-) -> nx.Graph:
-    g = nx.Graph()
-
+):
+    """(Re)create `connections_table`: the graph's nodes and their matches."""
     print("Making landlord connections")
-    landlords_with_connections = (
-        SQL_DIR / "landlords_with_connections.sql"
-    ).read_text()
-    landlords_with_connections = rename_tables(
-        landlords_with_connections,
+    sql = (SQL_DIR / "landlords_with_connections.sql").read_text()
+    sql = rename_tables(
+        sql,
         {
             "wow_landlords": landlords_table,
             "landlords_with_connections": connections_table,
         },
     )
-    dict_cursor.execute(landlords_with_connections)
-    contacts = [ConnectedLandlordRow(**row) for row in dict_cursor.fetchall()]
+    load_masked_addresses(cursor)
+    cursor.execute(sql)
 
-    print("Building graph")
-    for contact in contacts:
+
+def load_contacts(
+    dict_cursor, connections_table: str = "landlords_with_connections"
+) -> List[ConnectedLandlordRow]:
+    sql = """
+        SELECT nodeid, name, bizaddr, bbls FROM landlords_with_connections
+        ORDER BY nodeid
+    """
+    names = {"landlords_with_connections": connections_table}
+    dict_cursor.execute(rename_tables(sql, names))
+    return [ConnectedLandlordRow(**row) for row in dict_cursor.fetchall()]
+
+
+def build_graph(
+    dict_cursor,
+    edges_table: str = "wow_edges",
+    connections_table: str = "landlords_with_connections",
+) -> nx.Graph:
+    """Load the graph from existing connections and edges tables."""
+    g = nx.Graph()
+
+    print(f"Building graph from {edges_table}")
+    for contact in load_contacts(dict_cursor, connections_table):
         g.add_node(
             contact.nodeid,
             name=contact.name,
@@ -49,27 +73,17 @@ def build_graph(
             bbls=contact.bbls,
         )
 
-    for contact in contacts:
-        nodeid = contact.nodeid
-
-        if contact.name_match_info:
-            for match in contact.name_match_info:
-                if not g.has_edge(nodeid, match["nodeid"]):
-                    g.add_edge(
-                        nodeid, match["nodeid"], type="name", weight=match["weight"]
-                    )
-
-        if contact.bizaddr_match_info:
-            for match in contact.bizaddr_match_info:
-                if not g.has_edge(nodeid, match["nodeid"]):
-                    g.add_edge(
-                        nodeid, match["nodeid"], type="bizaddr", weight=match["weight"]
-                    )
-
-    if add_splink_edges:
-        from . import splink_edges
-
-        splink_edges.add_to_graph(g, contacts, dict_cursor.connection)
+    sql = """
+        SELECT DISTINCT ON (source_nodeid, target_nodeid)
+            source_nodeid, target_nodeid, edge_type, weight::float8
+        FROM wow_edges
+        ORDER BY source_nodeid, target_nodeid, array_position(%s, edge_type)
+    """
+    dict_cursor.execute(
+        rename_tables(sql, {"wow_edges": edges_table}), (list(EDGE_TYPES),)
+    )
+    for source, target, edge_type, weight in dict_cursor.fetchall():
+        g.add_edge(source, target, type=EDGE_TYPES[edge_type], weight=weight)
 
     return g
 

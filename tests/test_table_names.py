@@ -15,6 +15,7 @@ SQL_FILES = [
     "../portfoliograph/sql/landlords_with_connections.sql",
     "../portfoliograph/sql/update_related_portfolios.sql",
     "../portfoliograph/sql/create_edges_table.sql",
+    "../portfoliograph/sql/create_curated_nodes_table.sql",
 ]
 
 
@@ -138,7 +139,15 @@ def test_flags_change_only_the_watchline_edges(flags, mask, splink, monkeypatch)
     main()
     assert calls == [
         ("wow_edges_x", {}),
-        ("watchline_edges_x", {"mask_addresses": mask, "add_splink_edges": splink}),
+        (
+            "watchline_edges_x",
+            {
+                "mask_addresses": mask,
+                "add_splink_edges": splink,
+                "curated": None,
+                "curated_nodes_table": "watchline_curated_nodes_x",
+            },
+        ),
     ]
 
 

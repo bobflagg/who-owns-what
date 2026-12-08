@@ -1,8 +1,10 @@
 from pathlib import Path
+from typing import Optional
 
 import networkx as nx
 from psycopg2.extras import DictCursor, execute_values
 
+from .curated import CURATED_WEIGHT, CuratedList, curated_pairs, match_curated
 from .graph import load_contacts
 from .table_names import rename_tables
 
@@ -16,28 +18,70 @@ def populate_edges_table(
     *,
     mask_addresses: bool = False,
     add_splink_edges: bool = False,
+    curated: Optional[CuratedList] = None,
+    curated_nodes_table: Optional[str] = None,
 ):
-    """(Re)create `table` from an existing connections table, which is only read."""
+    """(Re)create `table` from an existing connections table, which is only read.
+
+    `curated_nodes_table` is also recreated if given, and is required with `curated`.
+    """
+    if curated is not None and curated_nodes_table is None:
+        raise ValueError("Curated edges need a table for the matched nodes")
     names = {"wow_edges": table, "landlords_with_connections": connections_table}
     with conn.cursor(cursor_factory=DictCursor) as cur:
         sql = (SQL_DIR / "create_edges_table.sql").read_text()
         cur.execute(rename_tables(sql, names), {"mask": mask_addresses})
+        if curated_nodes_table is not None:
+            sql = (SQL_DIR / "create_curated_nodes_table.sql").read_text()
+            nodes_names = {"watchline_curated_nodes": curated_nodes_table}
+            cur.execute(rename_tables(sql, nodes_names))
+        if curated is None and not add_splink_edges:
+            return
+
+        contacts = load_contacts(cur, connections_table)
+        # Before Splink, so a bad entry fails without running the model.
+        if curated is not None:
+            _add_curated_edges(cur, table, curated_nodes_table, contacts, curated)
         if not add_splink_edges:
             return
 
         from . import splink_edges
 
-        contacts = load_contacts(cur, connections_table)
         # With no other edges in the graph, every same-owner pair gets one.
         g = nx.Graph()
         g.add_nodes_from(contact.nodeid for contact in contacts)
         splink_edges.add_to_graph(g, contacts, conn)
-        execute_values(
+        _insert_edges(
             cur,
-            f"INSERT INTO {table} VALUES %s",
+            table,
             [
                 (min(a, b), max(a, b), "CONNECTED_BY_SPLINK", weight)
                 for a, b, weight in g.edges(data="weight")
             ],
-            page_size=5000,
         )
+
+
+def _insert_edges(cur, table, rows):
+    execute_values(cur, f"INSERT INTO {table} VALUES %s", rows, page_size=5000)
+
+
+def _add_curated_edges(cur, table, nodes_table, contacts, curated: CuratedList):
+    matches = match_curated(contacts, curated.entries)
+    _insert_edges(
+        cur,
+        table,
+        [
+            (a, b, "CONNECTED_BY_CURATION", CURATED_WEIGHT)
+            for a, b in curated_pairs(matches)
+        ],
+    )
+    execute_values(
+        cur,
+        f"INSERT INTO {nodes_table} VALUES %s",
+        [
+            (entry.id, entry.label, entry.evidence, nodeid, curated.source_file)
+            for entry in curated.entries
+            for nodeid in matches[entry.id]
+        ],
+        page_size=5000,
+    )

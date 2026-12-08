@@ -210,7 +210,8 @@ python build_local_tables.py portfolios --suffix _local \
   --connections-table landlords_with_connections \
   --edges-table wow_edges --watchline-edges-table watchline_edges \
   --portfolios-table wow_portfolios \
-  --watchline-portfolios-table watchline_portfolios
+  --watchline-portfolios-table watchline_portfolios \
+  --curated-nodes-table watchline_curated_nodes
 ```
 
 Tables belong to whoever connects. If another role should own them, such as `wow`,
@@ -222,8 +223,8 @@ either connect as that role or add `--role wow`.
 | `watchline_edges` | `watchline_portfolios` | the same without address matches at shared offices, plus contacts that Splink resolves to the same owner |
 
 An edges table has one row per pair of nodes and type (`CONNECTED_BY_NAME`,
-`CONNECTED_BY_ADDRESS` and `CONNECTED_BY_SPLINK`). `--no-mask` and `--no-splink`
-change only the watchline set. The `edges` step rebuilds both edges tables from an
+`CONNECTED_BY_ADDRESS`, `CONNECTED_BY_SPLINK` and `CONNECTED_BY_CURATION`).
+`--no-mask`, `--no-splink` and `--curated` change only the watchline set. The `edges` step rebuilds both edges tables from an
 existing connections table; run `portfolios` afterwards so the portfolios match.
 
 - `--suffix` is required and names any table not given in full. Without
@@ -235,6 +236,8 @@ existing connections table; run `portfolios` afterwards so the portfolios match.
 - The other steps need Python 3.10 with the packages in `requirements-dev.txt`.
 - Splink is on unless you pass `--no-splink`, and its results vary slightly
   from run to run, as can Louvain splitting.
+- `--curated` is off unless passed. It adds links a person has verified (see
+  [portfoliograph/README.md](portfoliograph/README.md#curated-connections)).
 
 ## Updating data
 

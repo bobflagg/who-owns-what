@@ -2,9 +2,10 @@
 -- pair and type, with the lower nodeid as the source. A pair keeps all of its
 -- types here; the portfolio graphs are built from this table and use only one.
 -- The `mask` parameter leaves out address matches where either node is at a
--- masked address (name matches stay). CONNECTED_BY_SPLINK rows are added by
--- "portfoliograph/edges.py". The nodeids are only meaningful for the
--- landlords_with_connections table these were built from.
+-- masked address (name matches stay). CONNECTED_BY_SPLINK and
+-- CONNECTED_BY_CURATION rows are added by "portfoliograph/edges.py". The nodeids
+-- are only meaningful for the landlords_with_connections table these were built
+-- from.
 DROP TABLE IF EXISTS wow_edges;
 
 CREATE TABLE wow_edges (

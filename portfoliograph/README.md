@@ -4,7 +4,8 @@
    address standardized by `standardize.py`.
 2. `landlords_with_connections`: one node per distinct name and address, with
    name and address matches, and `is_masked` for shared office addresses.
-3. `edges.py`: writes an edges table from the connections table.
+3. `edges.py`: writes an edges table from the connections table, with the Splink and
+   curated links if asked for.
 4. `graph.py`: loads the graph from the connections and edges tables, takes connected
    components, and splits those over 300 buildings with Louvain (resolution 0.1).
 5. `table.py`: writes the portfolios table and links split siblings.
@@ -14,7 +15,7 @@
 | Edges | Portfolios | Links |
 |---|---|---|
 | `wow_edges` | `wow_portfolios` | name and address matches, as in the original WoW |
-| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink (weight 10) |
+| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink (weight 10), curated links if asked for (weight 100) |
 
 `dbtool.py builddb` builds only the first set.
 
@@ -32,6 +33,42 @@ each source's checksum in `data/masked_addresses_sources.csv`. Spellings and bla
 it misses go in `data/masked_address_additions.csv`, which is maintained by hand. Rows with
 a `city_state` only match rows without a ZIP in that city.
 
+## Curated connections
+
+`data/curated_connections.json` lists nodes a person has verified are run by the same
+operator, for splits that names, addresses and Splink can't close. It is maintained by
+hand. A link says who operates a building, not who owns it.
+
+```json
+{"owners": [
+  {"id": "jane-example",
+   "label": "Jane Example",
+   "names": ["JANE EXAMPLE", "JANIE EXAMPLE"],
+   "evidence": "Why a person verified this, with sources.",
+   "bbls": []}
+]}
+```
+
+Pass `--curated` to the `portfolios` or `edges` step to use it, or `--curated FILE` for
+another file. It works with `--no-splink`.
+
+- A node matches if its name is one of `names` (case and spacing don't matter). Names are
+  of the one HPD contact chosen per building, so company names don't match.
+- `bbls` is optional. If given, a node must also have one of them. A building belongs to
+  one node, so list one from every node you mean.
+- An entry without `bbls` that matches more than 15 nodes is an error.
+- A link brings in everything already connected to each node, including other names.
+- Splitting can still cut a curated link in a portfolio over 300 buildings. The build
+  warns when an entry ends up in more than one portfolio.
+- In a component over 300 buildings, an entry can also move other landlords between
+  portfolios. Compare with a build without `--curated` before relying on a new entry.
+- The build prints each entry's node count. Check it after a data refresh: it only warns
+  when an entry is left with fewer than 2 nodes.
+- `watchline_curated_nodes` records the nodes each entry matched, with its evidence.
+- Published precision figures for `nlr` don't cover curated links.
+
+Add an entry only with evidence beyond the shared name.
+
 ## Things that surprise people
 
 - `dbtool.py builddb` recreates `wow_landlords` but doesn't fill it.
@@ -40,9 +77,10 @@ a `city_state` only match rows without a ZIP in that city.
   `wow_landlords` keeps it, but after a data refresh one new landlord shifts later ids.
 - Both sets share `nodeid`s only while they come from the same connections table.
 - The `edges` step leaves the portfolios tables stale. Run `portfolios` afterwards.
-- A graph uses one edge per pair: name, else address, else Splink. So a pair with a name or
-  address edge keeps the lower weight. The edges tables keep every type.
-- Between the two sets, portfolios can merge (Splink) or split (masking), and Louvain
+- A graph uses one edge per pair: curated, else name, else address, else Splink. So a pair
+  with a name or address edge and a Splink one keeps the lower weight. The edges tables
+  keep every type.
+- Between the two sets, portfolios can merge (Splink, curation) or split (masking), and Louvain
   splitting can move things either way.
 - The Splink model lives in `nlr` (`nyc-landlord-resolution`, pinned in
   `requirements-dev.txt`). `test_splink_edges.py` stubs it if missing. It crashes on very

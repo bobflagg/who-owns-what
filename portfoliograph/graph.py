@@ -12,6 +12,7 @@ SQL_DIR = Path(__file__).parent.resolve() / "sql"
 
 # Lowest priority last: a pair with several types of edge uses the first one.
 EDGE_TYPES = {
+    "CONNECTED_BY_CURATION": "curated",
     "CONNECTED_BY_NAME": "name",
     "CONNECTED_BY_ADDRESS": "bizaddr",
     "CONNECTED_BY_SPLINK": "splink",

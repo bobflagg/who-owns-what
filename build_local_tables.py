@@ -13,6 +13,7 @@ names from an existing wow_landlords, which is only read:
       --edges-table wow_edges --watchline-edges-table watchline_edges
       --portfolios-table wow_portfolios
       --watchline-portfolios-table watchline_portfolios
+      --curated-nodes-table watchline_curated_nodes
 
 The portfolios step builds two sets from one connections table:
 
@@ -22,7 +23,12 @@ The portfolios step builds two sets from one connections table:
       name matches, address matches except at shared offices
       (portfoliograph/data), and Splink matches
 
---no-mask and --no-splink change only the watchline set.
+--no-mask, --no-splink and --curated change only the watchline set.
+
+--curated adds the hand-verified links in
+portfoliograph/data/curated_connections.json, or in the file given. It is off
+unless passed, so rebuilding without it removes them. The matched nodes go in
+watchline_curated_nodes.
 
 Tables belong to whoever connects. To have another role own them, pass --role,
 which needs membership of that role (or a superuser connection):
@@ -48,6 +54,7 @@ from typing import Dict, List, Optional
 import psycopg2
 from psycopg2 import sql
 
+from portfoliograph.curated import CURATED_PATH, load_curated, report_splits
 from portfoliograph.table_names import VALID_NAME, rename_tables
 
 SQL_DIR = Path(__file__).parent.resolve() / "sql"
@@ -63,6 +70,7 @@ RENAMED = [
     "wow_edges",
     "watchline_portfolios",
     "watchline_edges",
+    "watchline_curated_nodes",
 ]
 
 OUTPUTS = {
@@ -75,8 +83,9 @@ OUTPUTS = {
         "watchline_edges",
         "wow_portfolios",
         "watchline_portfolios",
+        "watchline_curated_nodes",
     ],
-    "edges": ["wow_edges", "watchline_edges"],
+    "edges": ["wow_edges", "watchline_edges", "watchline_curated_nodes"],
 }
 
 
@@ -90,6 +99,7 @@ def table_names(
     edges_table: Optional[str] = None,
     watchline_edges_table: Optional[str] = None,
     watchline_portfolios_table: Optional[str] = None,
+    curated_nodes_table: Optional[str] = None,
 ) -> Dict[str, str]:
     if portfolios_suffix is not None:
         if portfolios_table is not None or watchline_portfolios_table is not None:
@@ -122,6 +132,8 @@ def table_names(
         names["watchline_edges"] = watchline_edges_table
     if watchline_portfolios_table is not None:
         names["watchline_portfolios"] = watchline_portfolios_table
+    if curated_nodes_table is not None:
+        names["watchline_curated_nodes"] = curated_nodes_table
     if len(set(names.values())) != len(names):
         raise ValueError("Each table needs its own name")
     for name in names.values():
@@ -165,7 +177,7 @@ def build_landlords(conn, names):
     populate_landlords_table(conn, table=names["wow_landlords"])
 
 
-def build_portfolios(conn, names, add_splink_edges, mask_addresses):
+def build_portfolios(conn, names, add_splink_edges, mask_addresses, curated=None):
     from portfoliograph.graph import build_connections_table
     from portfoliograph.table import populate_portfolios_table
 
@@ -175,7 +187,7 @@ def build_portfolios(conn, names, add_splink_edges, mask_addresses):
             landlords_table=names["wow_landlords"],
             connections_table=names["landlords_with_connections"],
         )
-    build_edges(conn, names, add_splink_edges, mask_addresses)
+    build_edges(conn, names, add_splink_edges, mask_addresses, curated)
     for edges, portfolios in [
         ("wow_edges", "wow_portfolios"),
         ("watchline_edges", "watchline_portfolios"),
@@ -189,9 +201,14 @@ def build_portfolios(conn, names, add_splink_edges, mask_addresses):
             edges_table=names[edges],
             connections_table=names["landlords_with_connections"],
         )
+    if curated is not None:
+        with conn.cursor() as cur:
+            report_splits(
+                cur, names["watchline_curated_nodes"], names["watchline_portfolios"]
+            )
 
 
-def build_edges(conn, names, add_splink_edges, mask_addresses):
+def build_edges(conn, names, add_splink_edges, mask_addresses, curated=None):
     from portfoliograph.edges import populate_edges_table
 
     connections_table = names["landlords_with_connections"]
@@ -202,6 +219,8 @@ def build_edges(conn, names, add_splink_edges, mask_addresses):
         connections_table,
         mask_addresses=mask_addresses,
         add_splink_edges=add_splink_edges,
+        curated=curated,
+        curated_nodes_table=names["watchline_curated_nodes"],
     )
 
 
@@ -225,6 +244,9 @@ def main():
     parser.add_argument(
         "--watchline-portfolios-table", help="full name for watchline_portfolios"
     )
+    parser.add_argument(
+        "--curated-nodes-table", help="full name for watchline_curated_nodes"
+    )
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
     parser.add_argument("--role", help="build as this role, so it owns the tables")
     parser.add_argument(
@@ -237,6 +259,13 @@ def main():
         "--no-mask",
         action="store_true",
         help="let shared office addresses link landlords on the watchline side",
+    )
+    parser.add_argument(
+        "--curated",
+        nargs="?",
+        const=str(CURATED_PATH),
+        metavar="FILE",
+        help="add curated links on the watchline side (default FILE: the shipped one)",
     )
     args = parser.parse_args()
 
@@ -255,6 +284,8 @@ def main():
         ("watchline_portfolios_table", ["portfolios"]),
         ("edges_table", ["portfolios", "edges"]),
         ("watchline_edges_table", ["portfolios", "edges"]),
+        ("curated_nodes_table", ["portfolios", "edges"]),
+        ("curated", ["portfolios", "edges"]),
     ]:
         if getattr(args, option) is not None and args.step not in steps:
             flag = "--" + option.replace("_", "-")
@@ -270,8 +301,11 @@ def main():
             edges_table=args.edges_table,
             watchline_edges_table=args.watchline_edges_table,
             watchline_portfolios_table=args.watchline_portfolios_table,
+            curated_nodes_table=args.curated_nodes_table,
         )
-    except ValueError as e:
+        # Read before connecting, so a bad file fails right away.
+        curated = None if args.curated is None else load_curated(args.curated)
+    except (OSError, ValueError) as e:
         parser.error(str(e))
     outputs = [names[name] for name in OUTPUTS[args.step]]
 
@@ -289,9 +323,11 @@ def main():
             elif args.step == "landlords":
                 build_landlords(conn, names)
             elif args.step == "portfolios":
-                build_portfolios(conn, names, not args.no_splink, not args.no_mask)
+                build_portfolios(
+                    conn, names, not args.no_splink, not args.no_mask, curated
+                )
             else:
-                build_edges(conn, names, not args.no_splink, not args.no_mask)
+                build_edges(conn, names, not args.no_splink, not args.no_mask, curated)
     finally:
         conn.close()
     print(f"Built {', '.join(outputs)}.")

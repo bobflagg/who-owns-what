@@ -16,6 +16,7 @@ SQL_FILES = [
     "../portfoliograph/sql/update_related_portfolios.sql",
     "../portfoliograph/sql/create_edges_table.sql",
     "../portfoliograph/sql/create_curated_nodes_table.sql",
+    "../portfoliograph/sql/create_deed_nodes_table.sql",
 ]
 
 
@@ -120,10 +121,15 @@ def test_portfolios_options_are_rejected_for_other_steps(option, monkeypatch, ca
 
 
 @pytest.mark.parametrize(
-    "flags, mask, splink",
-    [([], True, True), (["--no-mask"], False, True), (["--no-splink"], True, False)],
+    "flags, mask, splink, deed",
+    [
+        ([], True, True, True),
+        (["--no-mask"], False, True, True),
+        (["--no-splink"], True, False, True),
+        (["--no-deed"], True, True, False),
+    ],
 )
-def test_flags_change_only_the_watchline_edges(flags, mask, splink, monkeypatch):
+def test_flags_change_only_the_watchline_edges(flags, mask, splink, deed, monkeypatch):
     calls = []
 
     def fake_populate_edges_table(conn, table, connections_table, **kwargs):
@@ -146,6 +152,8 @@ def test_flags_change_only_the_watchline_edges(flags, mask, splink, monkeypatch)
                 "add_splink_edges": splink,
                 "curated": None,
                 "curated_nodes_table": "watchline_curated_nodes_x",
+                "add_deed_edges": deed,
+                "deed_nodes_table": "watchline_deed_nodes_x",
             },
         ),
     ]

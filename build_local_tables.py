@@ -14,6 +14,7 @@ names from an existing wow_landlords, which is only read:
       --portfolios-table wow_portfolios
       --watchline-portfolios-table watchline_portfolios
       --curated-nodes-table watchline_curated_nodes
+      --deed-nodes-table watchline_deed_nodes
 
 The portfolios step builds two sets from one connections table:
 
@@ -21,9 +22,11 @@ The portfolios step builds two sets from one connections table:
       name and address matches, as in the original WoW
   watchline_edges, watchline_portfolios
       name matches, address matches except at shared offices
-      (portfoliograph/data), and Splink matches
+      (portfoliograph/data), Splink matches, and buildings conveyed on one ACRIS
+      deed (portfoliograph/deed_edges.py)
 
---no-mask, --no-splink and --curated change only the watchline set.
+--no-mask, --no-splink, --no-deed and --curated change only the watchline set.
+The deeds that link nodes go in watchline_deed_nodes.
 
 --curated adds the hand-verified links in
 portfoliograph/data/curated_connections.json, or in the file given. It is off
@@ -42,7 +45,8 @@ Steps, in order:
 
   bldgs       needs psycopg2 and the NYCDB datasets used by create_bldgs_table.sql
   landlords   needs Geosupport (see Dockerfile.landlords)
-  portfolios  needs networkx and nyc-landlord-resolution
+  portfolios  needs networkx and nyc-landlord-resolution, and for deed edges the
+              NYCDB ACRIS and PLUTO datasets
   edges       the same; rebuilds both edges tables from an existing connections
               table. Run portfolios afterwards, or the portfolios won't match them.
 """
@@ -71,6 +75,7 @@ RENAMED = [
     "watchline_portfolios",
     "watchline_edges",
     "watchline_curated_nodes",
+    "watchline_deed_nodes",
 ]
 
 OUTPUTS = {
@@ -84,8 +89,14 @@ OUTPUTS = {
         "wow_portfolios",
         "watchline_portfolios",
         "watchline_curated_nodes",
+        "watchline_deed_nodes",
     ],
-    "edges": ["wow_edges", "watchline_edges", "watchline_curated_nodes"],
+    "edges": [
+        "wow_edges",
+        "watchline_edges",
+        "watchline_curated_nodes",
+        "watchline_deed_nodes",
+    ],
 }
 
 
@@ -100,6 +111,7 @@ def table_names(
     watchline_edges_table: Optional[str] = None,
     watchline_portfolios_table: Optional[str] = None,
     curated_nodes_table: Optional[str] = None,
+    deed_nodes_table: Optional[str] = None,
 ) -> Dict[str, str]:
     if portfolios_suffix is not None:
         if portfolios_table is not None or watchline_portfolios_table is not None:
@@ -134,6 +146,8 @@ def table_names(
         names["watchline_portfolios"] = watchline_portfolios_table
     if curated_nodes_table is not None:
         names["watchline_curated_nodes"] = curated_nodes_table
+    if deed_nodes_table is not None:
+        names["watchline_deed_nodes"] = deed_nodes_table
     if len(set(names.values())) != len(names):
         raise ValueError("Each table needs its own name")
     for name in names.values():
@@ -177,7 +191,9 @@ def build_landlords(conn, names):
     populate_landlords_table(conn, table=names["wow_landlords"])
 
 
-def build_portfolios(conn, names, add_splink_edges, mask_addresses, curated=None):
+def build_portfolios(
+    conn, names, add_splink_edges, mask_addresses, curated=None, add_deed_edges=False
+):
     from portfoliograph.graph import build_connections_table
     from portfoliograph.table import populate_portfolios_table
 
@@ -187,7 +203,7 @@ def build_portfolios(conn, names, add_splink_edges, mask_addresses, curated=None
             landlords_table=names["wow_landlords"],
             connections_table=names["landlords_with_connections"],
         )
-    build_edges(conn, names, add_splink_edges, mask_addresses, curated)
+    build_edges(conn, names, add_splink_edges, mask_addresses, curated, add_deed_edges)
     for edges, portfolios in [
         ("wow_edges", "wow_portfolios"),
         ("watchline_edges", "watchline_portfolios"),
@@ -208,7 +224,9 @@ def build_portfolios(conn, names, add_splink_edges, mask_addresses, curated=None
             )
 
 
-def build_edges(conn, names, add_splink_edges, mask_addresses, curated=None):
+def build_edges(
+    conn, names, add_splink_edges, mask_addresses, curated=None, add_deed_edges=False
+):
     from portfoliograph.edges import populate_edges_table
 
     connections_table = names["landlords_with_connections"]
@@ -221,6 +239,8 @@ def build_edges(conn, names, add_splink_edges, mask_addresses, curated=None):
         add_splink_edges=add_splink_edges,
         curated=curated,
         curated_nodes_table=names["watchline_curated_nodes"],
+        add_deed_edges=add_deed_edges,
+        deed_nodes_table=names["watchline_deed_nodes"],
     )
 
 
@@ -247,6 +267,7 @@ def main():
     parser.add_argument(
         "--curated-nodes-table", help="full name for watchline_curated_nodes"
     )
+    parser.add_argument("--deed-nodes-table", help="full name for watchline_deed_nodes")
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
     parser.add_argument("--role", help="build as this role, so it owns the tables")
     parser.add_argument(
@@ -254,6 +275,9 @@ def main():
     )
     parser.add_argument(
         "--no-splink", action="store_true", help="no Splink edges on the watchline side"
+    )
+    parser.add_argument(
+        "--no-deed", action="store_true", help="no deed edges on the watchline side"
     )
     parser.add_argument(
         "--no-mask",
@@ -276,6 +300,8 @@ def main():
         parser.error("--landlords-table is only for the portfolios step")
     if args.no_mask and args.step not in ["portfolios", "edges"]:
         parser.error("--no-mask is only for these steps: portfolios, edges")
+    if args.no_deed and args.step not in ["portfolios", "edges"]:
+        parser.error("--no-deed is only for these steps: portfolios, edges")
     if args.bldgs_table is not None and args.step != "bldgs":
         parser.error("--bldgs-table is only for the bldgs step")
     for option, steps in [
@@ -285,6 +311,7 @@ def main():
         ("edges_table", ["portfolios", "edges"]),
         ("watchline_edges_table", ["portfolios", "edges"]),
         ("curated_nodes_table", ["portfolios", "edges"]),
+        ("deed_nodes_table", ["portfolios", "edges"]),
         ("curated", ["portfolios", "edges"]),
     ]:
         if getattr(args, option) is not None and args.step not in steps:
@@ -302,6 +329,7 @@ def main():
             watchline_edges_table=args.watchline_edges_table,
             watchline_portfolios_table=args.watchline_portfolios_table,
             curated_nodes_table=args.curated_nodes_table,
+            deed_nodes_table=args.deed_nodes_table,
         )
         # Read before connecting, so a bad file fails right away.
         curated = None if args.curated is None else load_curated(args.curated)
@@ -324,10 +352,22 @@ def main():
                 build_landlords(conn, names)
             elif args.step == "portfolios":
                 build_portfolios(
-                    conn, names, not args.no_splink, not args.no_mask, curated
+                    conn,
+                    names,
+                    not args.no_splink,
+                    not args.no_mask,
+                    curated,
+                    not args.no_deed,
                 )
             else:
-                build_edges(conn, names, not args.no_splink, not args.no_mask, curated)
+                build_edges(
+                    conn,
+                    names,
+                    not args.no_splink,
+                    not args.no_mask,
+                    curated,
+                    not args.no_deed,
+                )
     finally:
         conn.close()
     print(f"Built {', '.join(outputs)}.")

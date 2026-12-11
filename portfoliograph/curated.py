@@ -135,10 +135,10 @@ def match_curated(
     return matches
 
 
-def curated_pairs(matches: Dict[str, List[int]]) -> List[Tuple[int, int]]:
-    """Every pair of nodes within an entry, once each, with the lower nodeid first."""
+def group_pairs(groups: Dict[str, List[int]]) -> List[Tuple[int, int]]:
+    """Every pair of nodes within a group, once each, with the lower nodeid first."""
     pairs: Set[Tuple[int, int]] = set()
-    for nodeids in matches.values():
+    for nodeids in groups.values():
         pairs.update(combinations(sorted(nodeids), 2))
     return sorted(pairs)
 

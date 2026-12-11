@@ -10,7 +10,7 @@ from portfoliograph.curated import (
     CURATED_WEIGHT,
     CuratedEntry,
     CuratedList,
-    curated_pairs,
+    group_pairs,
     load_curated,
     match_curated,
     report_splits,
@@ -115,7 +115,7 @@ def test_entries_that_link_nothing_warn(nodes, warns, capsys):
 
 def test_pairs_are_ordered_and_unique():
     matches: Dict[str, List[int]] = {"a": [3, 1, 2], "b": [2, 1], "c": [4], "d": []}
-    assert curated_pairs(matches) == [(1, 2), (1, 3), (2, 3)]
+    assert group_pairs(matches) == [(1, 2), (1, 3), (2, 3)]
 
 
 @pytest.mark.parametrize("step", ["bldgs", "landlords"])

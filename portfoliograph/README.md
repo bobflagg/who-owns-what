@@ -4,8 +4,8 @@
    address standardized by `standardize.py`.
 2. `landlords_with_connections`: one node per distinct name and address, with
    name and address matches, and `is_masked` for shared office addresses.
-3. `edges.py`: writes an edges table from the connections table, with the Splink and
-   curated links if asked for.
+3. `edges.py`: writes an edges table from the connections table, with the Splink, deed
+   and curated links if asked for.
 4. `graph.py`: loads the graph from the connections and edges tables, takes connected
    components, and splits those over 300 buildings with Louvain (resolution 0.1).
 5. `table.py`: writes the portfolios table and links split siblings.
@@ -15,7 +15,7 @@
 | Edges | Portfolios | Links |
 |---|---|---|
 | `wow_edges` | `wow_portfolios` | name and address matches, as in the original WoW |
-| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink (weight 10), curated links if asked for (weight 100) |
+| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink and deeds (weight 10), curated links if asked for (weight 100) |
 
 `dbtool.py builddb` builds only the first set.
 
@@ -32,6 +32,26 @@ Don't edit that CSV by hand. Rewrite it with `export_masked_addresses.py`, which
 each source's checksum in `data/masked_addresses_sources.csv`. Spellings and blank-ZIP forms
 it misses go in `data/masked_address_additions.csv`, which is maintained by hand. Rows with
 a `city_state` only match rows without a ZIP in that city.
+
+## Deed edges
+
+`deed_edges.py` links the nodes whose buildings were conveyed together on one ACRIS deed,
+which doesn't depend on names. A deed of 2 to 25 lots counts if:
+
+- **held:** it is still the latest deed of at least two of its lots; or
+- **restructured:** it is from 2005 or later, and its buyer then conveyed lots for $100 or
+  less to companies that have received at most 3 lots.
+
+Left out: deeds with public, housing-program or institutional parties, deeds mostly of
+co-op or condo lots, and nodes on more than 20 qualifying deeds. `watchline_deed_nodes`
+records which deed linked which nodes. `--no-deed` turns this off.
+
+What to keep in mind:
+
+- A deed shows buildings were bought together, not that they still have one owner.
+- The $100 test misses restructurings recorded at market value, and admits sales
+  recorded at $0.
+- Results depend on how current the ACRIS data is and on the date of the build.
 
 ## Curated connections
 
@@ -77,10 +97,10 @@ Add an entry only with evidence beyond the shared name.
   `wow_landlords` keeps it, but after a data refresh one new landlord shifts later ids.
 - Both sets share `nodeid`s only while they come from the same connections table.
 - The `edges` step leaves the portfolios tables stale. Run `portfolios` afterwards.
-- A graph uses one edge per pair: curated, else name, else address, else Splink. So a pair
-  with a name or address edge and a Splink one keeps the lower weight. The edges tables
-  keep every type.
-- Between the two sets, portfolios can merge (Splink, curation) or split (masking), and Louvain
+- A graph uses one edge per pair: curated, else deed, else name, else address, else Splink.
+  So a pair with a name or address edge and a Splink one keeps the lower weight. The edges
+  tables keep every type.
+- Between the two sets, portfolios can merge (Splink, deeds, curation) or split (masking), and Louvain
   splitting can move things either way.
 - The Splink model lives in `nlr` (`nyc-landlord-resolution`, pinned in
   `requirements-dev.txt`). `test_splink_edges.py` stubs it if missing. It crashes on very

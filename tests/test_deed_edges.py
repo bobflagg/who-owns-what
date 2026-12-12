@@ -1,10 +1,8 @@
-import sys
 from datetime import date
 
 import pytest
 from psycopg2.extras import DictCursor
 
-from build_local_tables import main
 from portfoliograph.deed_edges import (
     DEED_HUB_CAP,
     DEED_WEIGHT,
@@ -71,15 +69,6 @@ def test_hubs_are_removed():
     assert deed_nodes(deeds, contacts) == {"three": [1, 2]}
     del deeds["three"], deeds[f"d{DEED_HUB_CAP + 1}"]
     assert len(deed_nodes(deeds, contacts)) == DEED_HUB_CAP
-
-
-@pytest.mark.parametrize("step", ["bldgs", "landlords"])
-def test_no_deed_is_rejected_for_other_steps(step, monkeypatch, capsys):
-    argv = ["x", step, "--suffix", "_x", "--no-deed"]
-    monkeypatch.setattr(sys, "argv", argv + ["--database-url", "postgres://unused"])
-    with pytest.raises(SystemExit):
-        main()
-    assert "only for these steps" in capsys.readouterr().err
 
 
 # Temporary tables, which hide any real ones of the same names until rollback.

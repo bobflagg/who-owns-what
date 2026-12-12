@@ -118,15 +118,6 @@ def test_pairs_are_ordered_and_unique():
     assert group_pairs(matches) == [(1, 2), (1, 3), (2, 3)]
 
 
-@pytest.mark.parametrize("step", ["bldgs", "landlords"])
-def test_curated_is_rejected_for_other_steps(step, monkeypatch, capsys):
-    argv = ["x", step, "--suffix", "_x", "--curated"]
-    monkeypatch.setattr(sys, "argv", argv + ["--database-url", "postgres://unused"])
-    with pytest.raises(SystemExit):
-        main()
-    assert "--curated is only for these steps" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize("content", ["{not json", None])
 def test_bad_file_fails_before_connecting(content, tmp_path, monkeypatch, capsys):
     path = tmp_path / "curated.json"
@@ -137,7 +128,7 @@ def test_bad_file_fails_before_connecting(content, tmp_path, monkeypatch, capsys
         raise AssertionError("connected")
 
     monkeypatch.setattr("psycopg2.connect", connect)
-    argv = ["x", "edges", "--suffix", "_x", "--database-url", "postgres://unused"]
+    argv = ["x", "edges", "--suffix", "_x", "--watchline-database-url", "p://w"]
     monkeypatch.setattr(sys, "argv", argv + ["--curated", str(path)])
     with pytest.raises(SystemExit):
         main()

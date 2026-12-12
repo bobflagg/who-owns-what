@@ -1,10 +1,11 @@
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 from typing import Any, Dict, Callable, Iterator, List, NamedTuple
 from collections import Counter
 import networkx as nx
 
 from .masked_addresses import load_masked_addresses
-from .table_names import rename_tables
+from .table_names import VALID_NAME, rename_tables
 
 
 SQL_DIR = Path(__file__).parent.resolve() / "sql"
@@ -25,6 +26,43 @@ class ConnectedLandlordRow(NamedTuple):
     name: str
     bizaddr: str
     bbls: List[str]
+
+
+LANDLORD_COLUMNS = ["bbl", "name", "bizaddr", "bizhousestreet", "bizapt", "bizzip"]
+
+
+def copy_landlords(source_conn, cursor, source_table: str = "wow_landlords"):
+    """Copy the landlords the connections SQL reads into a temporary `wow_landlords`.
+
+    `source_conn` is only read. The temporary table is on `cursor`'s connection and
+    shadows any real table of that name there, so landlords_with_connections.sql
+    can be run unchanged against it. It's dropped when that session ends.
+    """
+    if not VALID_NAME.fullmatch(source_table):
+        raise ValueError(f"Invalid table name: {source_table!r}")
+    columns = ", ".join(LANDLORD_COLUMNS)
+    print(f"Copying {source_table}")
+    cursor.execute(
+        """
+        DROP TABLE IF EXISTS pg_temp.wow_landlords;
+        CREATE TEMPORARY TABLE wow_landlords (
+            bbl char(10),
+            name text,
+            bizaddr text,
+            bizhousestreet text,
+            bizapt text,
+            bizzip text
+        );
+        """
+    )
+    # Spooled to disk past 256 MiB, so a large table doesn't have to fit in memory.
+    with SpooledTemporaryFile(max_size=2**28) as f:
+        with source_conn.cursor() as source_cur:
+            source_cur.copy_expert(
+                f"COPY (SELECT {columns} FROM {source_table}) TO STDOUT", f
+            )
+        f.seek(0)
+        cursor.copy_expert(f"COPY wow_landlords ({columns}) FROM STDIN", f)
 
 
 def build_connections_table(
@@ -166,7 +204,7 @@ def to_json_graph(graph: nx.Graph) -> Dict[str, Any]:
 
         ret_nodes.append(node_values)
 
-    for (_from, to, attrs) in graph.edges(data=True):
+    for _from, to, attrs in graph.edges(data=True):
         ret_edges.append(
             {
                 "source": _from,

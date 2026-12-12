@@ -187,33 +187,25 @@ We use BrowserStack Live to make sure that our sites work across browsers, opera
 
 ## Building the portfolio tables by themselves
 
-`build_local_tables.py` builds the landlord and portfolio tables in a database
-that already holds the NYCDB data, without running all of `dbtool.py builddb`.
-Note that `builddb` doesn't fill `wow_landlords`.
+`build_local_tables.py` builds the portfolio tables from two databases:
 
-Set `DATABASE_URL`, then run the steps you need:
+- `JUSTFIX_DATABASE_URL` is only read. It supplies `wow_landlords` and the NYCDB
+  tables behind deed edges (ACRIS, PLUTO) and Splink (HPD contacts).
+- `WATCHLINE_DATABASE_URL` is where everything is built: `landlords_with_connections`,
+  `wow_edges`, `wow_portfolios`, `watchline_edges`, `watchline_portfolios`,
+  `watchline_curated_nodes` and `watchline_deed_nodes`.
+
+They must be different databases. Set both in `.env` (see `.env.sample`) or pass
+`--justfix-database-url` and `--watchline-database-url`, then run:
 
 ```
-# wow_landlords: one contact per building, with its address standardized by
-# Geosupport. Runs in Docker; use host.docker.internal to reach a local database.
-docker build --platform linux/amd64 -f Dockerfile.landlords -t wow-landlords-step .
-docker run --rm --platform linux/amd64 -v "$PWD":/app:ro -e DATABASE_URL \
-  wow-landlords-step python build_local_tables.py landlords --suffix _local
-
-# wow_bldgs: one row per building. Needs the NYCDB datasets and OCA tables
-# (which may be empty) that sql/create_bldgs_table.sql reads.
-python build_local_tables.py bldgs --suffix _local --bldgs-table wow_bldgs
-
-# Connections, then two sets of edges and portfolios (see below).
-python build_local_tables.py portfolios --suffix _local \
-  --landlords-table wow_landlords \
-  --connections-table landlords_with_connections \
-  --edges-table wow_edges --watchline-edges-table watchline_edges \
-  --portfolios-table wow_portfolios \
-  --watchline-portfolios-table watchline_portfolios \
-  --curated-nodes-table watchline_curated_nodes \
-  --deed-nodes-table watchline_deed_nodes
+# Copies wow_landlords into the Watchline database, builds the connections table
+# from it, then two sets of edges and portfolios (see below).
+python build_local_tables.py portfolios
 ```
+
+JustFix's own `landlords_with_connections` isn't used: this one has `is_masked` and
+ordered nodeids. Rebuilding it changes the nodeids.
 
 Tables belong to whoever connects. If another role should own them, such as `wow`,
 either connect as that role or add `--role wow`.
@@ -229,13 +221,14 @@ An edges table has one row per pair of nodes and type (`CONNECTED_BY_NAME`,
 change only the watchline set. The `edges` step rebuilds both edges tables from an
 existing connections table; run `portfolios` afterwards so the portfolios match.
 
-- `--suffix` is required and names any table not given in full. Without
-  `--landlords-table`, the portfolios step reads `wow_landlords_local`.
+- Tables get the standard names. `--suffix` (for example `_local`) adds to every name
+  not given in full, to build alongside existing tables.
 - Existing outputs are only replaced with `--replace`, except the connections
   table, which every portfolios build drops and recreates.
-- `Dockerfile.landlords` needs a base image with Geosupport installed. Pass
-  `--build-arg BASE=...` if yours isn't `nyclr-geosupport:latest`.
-- The other steps need Python 3.10 with the packages in `requirements-dev.txt`.
+- `wow_landlords` is made elsewhere (`dbtool.py builddb` creates it empty;
+  `portfoliograph/standardize.py` and `Dockerfile.landlords` fill it).
+  `build_local_tables.py` only reads it.
+- It needs Python 3.10 with the packages in `requirements-dev.txt`.
 - Splink is on unless you pass `--no-splink`, and its results vary slightly
   from run to run, as can Louvain splitting.
 - Deed edges are on unless you pass `--no-deed`. They need the ACRIS and PLUTO

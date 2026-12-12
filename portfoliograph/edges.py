@@ -23,8 +23,12 @@ def populate_edges_table(
     curated_nodes_table: Optional[str] = None,
     add_deed_edges: bool = False,
     deed_nodes_table: Optional[str] = None,
+    source_conn=None,
 ):
     """(Re)create `table` from an existing connections table, which is only read.
+
+    Everything is written to `conn`. The deed and Splink edges read NYCDB data from
+    `source_conn`, which is only read and defaults to `conn`.
 
     `curated_nodes_table` and `deed_nodes_table` are also recreated if given, and are
     required with `curated` and `add_deed_edges`.
@@ -33,6 +37,8 @@ def populate_edges_table(
         raise ValueError("Curated edges need a table for the matched nodes")
     if add_deed_edges and deed_nodes_table is None:
         raise ValueError("Deed edges need a table for the linked nodes")
+    if source_conn is None:
+        source_conn = conn
     names = {"wow_edges": table, "landlords_with_connections": connections_table}
     with conn.cursor(cursor_factory=DictCursor) as cur:
         sql = (SQL_DIR / "create_edges_table.sql").read_text()
@@ -53,7 +59,7 @@ def populate_edges_table(
         if curated is not None:
             _add_curated_edges(cur, table, curated_nodes_table, contacts, curated)
         if add_deed_edges:
-            _add_deed_edges(cur, table, deed_nodes_table, contacts)
+            _add_deed_edges(cur, table, deed_nodes_table, contacts, source_conn)
         if not add_splink_edges:
             return
 
@@ -62,7 +68,7 @@ def populate_edges_table(
         # With no other edges in the graph, every same-owner pair gets one.
         g = nx.Graph()
         g.add_nodes_from(contact.nodeid for contact in contacts)
-        splink_edges.add_to_graph(g, contacts, conn)
+        splink_edges.add_to_graph(g, contacts, source_conn)
         _insert_edges(
             cur,
             table,
@@ -99,8 +105,9 @@ def _add_curated_edges(cur, table, nodes_table, contacts, curated: CuratedList):
     )
 
 
-def _add_deed_edges(cur, table, nodes_table, contacts):
-    groups = deed_node_groups(cur, contacts)
+def _add_deed_edges(cur, table, nodes_table, contacts, source_conn):
+    with source_conn.cursor() as source_cur:
+        groups = deed_node_groups(source_cur, contacts)
     _insert_edges(
         cur,
         table,

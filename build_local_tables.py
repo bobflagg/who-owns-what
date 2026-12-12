@@ -1,22 +1,19 @@
-"""Build the portfolio tables under suffixed names in an existing NYCDB database.
+"""Build the portfolio tables in the Watchline database from the JustFix database.
 
-For example, `--suffix _local` creates wow_bldgs_local, wow_landlords_local,
-landlords_with_connections_local and so on (plus
-hpd_registrations_with_contacts_local, which wow_bldgs is built from).
+Two databases are used, each named by an environment variable (a .env file is read
+if python-dotenv is installed) or its option:
 
-Any table can instead be named in full. For example, to build the standard
-names from an existing wow_landlords, which is only read:
+  JUSTFIX_DATABASE_URL    only read: wow_landlords, and the NYCDB tables (ACRIS,
+                          PLUTO, HPD contacts) behind deed and Splink edges
+  WATCHLINE_DATABASE_URL  everything built: landlords_with_connections, wow_edges,
+                          wow_portfolios, watchline_edges, watchline_portfolios,
+                          watchline_curated_nodes, watchline_deed_nodes
 
-  bldgs --suffix _local --bldgs-table wow_bldgs
-  portfolios --suffix _local --landlords-table wow_landlords
-      --connections-table landlords_with_connections
-      --edges-table wow_edges --watchline-edges-table watchline_edges
-      --portfolios-table wow_portfolios
-      --watchline-portfolios-table watchline_portfolios
-      --curated-nodes-table watchline_curated_nodes
-      --deed-nodes-table watchline_deed_nodes
+They must be different databases. JustFix's own landlords_with_connections isn't
+used: ours has is_masked and ordered nodeids.
 
-The portfolios step builds two sets from one connections table:
+The portfolios step copies wow_landlords into the Watchline database, builds
+landlords_with_connections from it, then builds two sets from that table:
 
   wow_edges, wow_portfolios
       name and address matches, as in the original WoW
@@ -33,23 +30,25 @@ portfoliograph/data/curated_connections.json, or in the file given. It is off
 unless passed, so rebuilding without it removes them. The matched nodes go in
 watchline_curated_nodes.
 
+Tables get the standard names. To build alongside existing ones, pass --suffix
+(for example _local), or name any table in full (--edges-table and so on).
+
 Tables belong to whoever connects. To have another role own them, pass --role,
 which needs membership of that role (or a superuser connection):
 
-  portfolios --suffix _local --role wow ...
+  portfolios --role wow
 
 Every portfolios build drops and recreates the connections table. Other existing
 outputs are only replaced with --replace.
 
-Steps, in order:
+Steps:
 
-  bldgs       needs psycopg2 and the NYCDB datasets used by create_bldgs_table.sql
-  landlords   needs Geosupport (see Dockerfile.landlords)
   portfolios  needs networkx and nyc-landlord-resolution, and for deed edges the
               NYCDB ACRIS and PLUTO datasets
-  edges       the same; rebuilds both edges tables from an existing connections
+  edges       the same; rebuilds both edges tables from the existing connections
               table. Run portfolios afterwards, or the portfolios won't match them.
 """
+
 import argparse
 import os
 from pathlib import Path
@@ -57,6 +56,11 @@ from typing import Dict, List, Optional
 
 import psycopg2
 from psycopg2 import sql
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
 
 from portfoliograph.curated import CURATED_PATH, load_curated, report_splits
 from portfoliograph.table_names import VALID_NAME, rename_tables
@@ -79,8 +83,6 @@ RENAMED = [
 ]
 
 OUTPUTS = {
-    "bldgs": ["hpd_registrations_with_contacts", "wow_bldgs"],
-    "landlords": ["wow_landlords"],
     # landlords_with_connections is also written, but it's an intermediate derived
     # from wow_landlords, so every portfolios build regenerates it.
     "portfolios": [
@@ -101,10 +103,8 @@ OUTPUTS = {
 
 
 def table_names(
-    suffix: str,
+    suffix: str = "",
     portfolios_suffix: Optional[str] = None,
-    landlords_table: Optional[str] = None,
-    bldgs_table: Optional[str] = None,
     connections_table: Optional[str] = None,
     portfolios_table: Optional[str] = None,
     edges_table: Optional[str] = None,
@@ -124,16 +124,9 @@ def table_names(
             )
     if portfolios_suffix is None:
         portfolios_suffix = suffix
-    if not suffix or not portfolios_suffix:
-        raise ValueError("A suffix is required, so existing tables are left alone")
     names = {name: name + suffix for name in RENAMED}
     for name in ["wow_portfolios", "watchline_portfolios"]:
         names[name] = name + portfolios_suffix
-    if landlords_table is not None:
-        names["wow_landlords"] = landlords_table
-    if bldgs_table is not None:
-        names["wow_bldgs"] = bldgs_table
-        names["wow_bldgs_temporary"] = f"{bldgs_table}_temporary"
     if connections_table is not None:
         names["landlords_with_connections"] = connections_table
     if portfolios_table is not None:
@@ -175,35 +168,35 @@ def set_role(conn, role: str):
         cur.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
 
 
-def build_bldgs(conn, names):
-    with conn.cursor() as cur:
-        for filename in ["registrations_with_contacts.sql", "create_bldgs_table.sql"]:
-            print(f"Running {filename}...")
-            cur.execute(sql_file(filename, names))
-
-
-def build_landlords(conn, names):
-    # Imported here because it loads Geosupport on import.
-    from portfoliograph.standardize import populate_landlords_table
-
-    with conn.cursor() as cur:
-        cur.execute(sql_file("create_landlords_table.sql", names))
-    populate_landlords_table(conn, table=names["wow_landlords"])
-
-
 def build_portfolios(
-    conn, names, add_splink_edges, mask_addresses, curated=None, add_deed_edges=False
+    conn,
+    source_conn,
+    names,
+    add_splink_edges,
+    mask_addresses,
+    curated=None,
+    add_deed_edges=False,
 ):
-    from portfoliograph.graph import build_connections_table
+    from portfoliograph.graph import build_connections_table, copy_landlords
     from portfoliograph.table import populate_portfolios_table
 
     with conn.cursor() as cur:
+        # A temporary wow_landlords, which the connections SQL then reads.
+        copy_landlords(source_conn, cur)
         build_connections_table(
             cur,
-            landlords_table=names["wow_landlords"],
+            landlords_table="wow_landlords",
             connections_table=names["landlords_with_connections"],
         )
-    build_edges(conn, names, add_splink_edges, mask_addresses, curated, add_deed_edges)
+    build_edges(
+        conn,
+        source_conn,
+        names,
+        add_splink_edges,
+        mask_addresses,
+        curated,
+        add_deed_edges,
+    )
     for edges, portfolios in [
         ("wow_edges", "wow_portfolios"),
         ("watchline_edges", "watchline_portfolios"),
@@ -225,7 +218,13 @@ def build_portfolios(
 
 
 def build_edges(
-    conn, names, add_splink_edges, mask_addresses, curated=None, add_deed_edges=False
+    conn,
+    source_conn,
+    names,
+    add_splink_edges,
+    mask_addresses,
+    curated=None,
+    add_deed_edges=False,
 ):
     from portfoliograph.edges import populate_edges_table
 
@@ -241,20 +240,19 @@ def build_edges(
         curated_nodes_table=names["watchline_curated_nodes"],
         add_deed_edges=add_deed_edges,
         deed_nodes_table=names["watchline_deed_nodes"],
+        source_conn=source_conn,
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("step", choices=list(OUTPUTS))
-    parser.add_argument("--suffix", required=True, help="e.g. _local")
+    parser.add_argument(
+        "--suffix", default="", help="add to every table name, e.g. _local"
+    )
     parser.add_argument(
         "--portfolios-suffix", help="suffix for both portfolios tables, if different"
     )
-    parser.add_argument(
-        "--landlords-table", help="existing table for the portfolios step to read"
-    )
-    parser.add_argument("--bldgs-table", help="full name for the bldgs step output")
     parser.add_argument(
         "--connections-table", help="full name for the connections table"
     )
@@ -268,7 +266,16 @@ def main():
         "--curated-nodes-table", help="full name for watchline_curated_nodes"
     )
     parser.add_argument("--deed-nodes-table", help="full name for watchline_deed_nodes")
-    parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
+    parser.add_argument(
+        "--justfix-database-url",
+        default=os.environ.get("JUSTFIX_DATABASE_URL"),
+        help="read-only source (default: JUSTFIX_DATABASE_URL)",
+    )
+    parser.add_argument(
+        "--watchline-database-url",
+        default=os.environ.get("WATCHLINE_DATABASE_URL"),
+        help="where tables are built (default: WATCHLINE_DATABASE_URL)",
+    )
     parser.add_argument("--role", help="build as this role, so it owns the tables")
     parser.add_argument(
         "--replace", action="store_true", help="rebuild tables that already exist"
@@ -293,17 +300,15 @@ def main():
     )
     args = parser.parse_args()
 
-    if not args.database_url:
-        parser.error("set DATABASE_URL or pass --database-url")
-    if args.landlords_table is not None and args.step != "portfolios":
-        # The landlords step drops and recreates its table.
-        parser.error("--landlords-table is only for the portfolios step")
-    if args.no_mask and args.step not in ["portfolios", "edges"]:
-        parser.error("--no-mask is only for these steps: portfolios, edges")
-    if args.no_deed and args.step not in ["portfolios", "edges"]:
-        parser.error("--no-deed is only for these steps: portfolios, edges")
-    if args.bldgs_table is not None and args.step != "bldgs":
-        parser.error("--bldgs-table is only for the bldgs step")
+    if not args.watchline_database_url:
+        parser.error("set WATCHLINE_DATABASE_URL or pass --watchline-database-url")
+    # The edges step reads only the connections table, unless deeds or Splink need
+    # the NYCDB tables.
+    needs_justfix = args.step == "portfolios" or not (args.no_splink and args.no_deed)
+    if needs_justfix and not args.justfix_database_url:
+        parser.error("set JUSTFIX_DATABASE_URL or pass --justfix-database-url")
+    if args.justfix_database_url == args.watchline_database_url:
+        parser.error("the JustFix and Watchline databases must be different")
     for option, steps in [
         ("connections_table", ["portfolios", "edges"]),
         ("portfolios_table", ["portfolios"]),
@@ -321,8 +326,6 @@ def main():
         names = table_names(
             args.suffix,
             portfolios_suffix=args.portfolios_suffix,
-            landlords_table=args.landlords_table,
-            bldgs_table=args.bldgs_table,
             connections_table=args.connections_table,
             portfolios_table=args.portfolios_table,
             edges_table=args.edges_table,
@@ -337,41 +340,52 @@ def main():
         parser.error(str(e))
     outputs = [names[name] for name in OUTPUTS[args.step]]
 
-    conn = psycopg2.connect(args.database_url)
+    # Connect to JustFix first, as read-only, so nothing can be written to it.
+    source_conn = None
+    if needs_justfix:
+        source_conn = psycopg2.connect(args.justfix_database_url)
+        source_conn.set_session(readonly=True)
     try:
-        # One transaction per step, so a failure leaves nothing half built.
-        with conn:
-            if args.role is not None:
-                set_role(conn, args.role)
-            found = existing_tables(conn, outputs)
-            if found and not args.replace:
-                parser.error(f"already exists: {', '.join(found)} (see --replace)")
-            if args.step == "bldgs":
-                build_bldgs(conn, names)
-            elif args.step == "landlords":
-                build_landlords(conn, names)
-            elif args.step == "portfolios":
-                build_portfolios(
-                    conn,
-                    names,
-                    not args.no_splink,
-                    not args.no_mask,
-                    curated,
-                    not args.no_deed,
-                )
-            else:
-                build_edges(
-                    conn,
-                    names,
-                    not args.no_splink,
-                    not args.no_mask,
-                    curated,
-                    not args.no_deed,
-                )
+        conn = psycopg2.connect(args.watchline_database_url)
+        try:
+            # One transaction per step, so a failure leaves nothing half built.
+            with conn:
+                if args.role is not None:
+                    set_role(conn, args.role)
+                found = existing_tables(conn, outputs)
+                if found and not args.replace:
+                    parser.error(f"already exists: {', '.join(found)} (see --replace)")
+                if args.step == "portfolios":
+                    build_portfolios(
+                        conn,
+                        source_conn,
+                        names,
+                        not args.no_splink,
+                        not args.no_mask,
+                        curated,
+                        not args.no_deed,
+                    )
+                else:
+                    build_edges(
+                        conn,
+                        source_conn,
+                        names,
+                        not args.no_splink,
+                        not args.no_mask,
+                        curated,
+                        not args.no_deed,
+                    )
+        finally:
+            conn.close()
     finally:
-        conn.close()
+        if source_conn is not None:
+            source_conn.rollback()
+            source_conn.close()
     print(f"Built {', '.join(outputs)}.")
 
 
 if __name__ == "__main__":
+    # Not in main(), so tests never read a real .env.
+    if load_dotenv is not None:
+        load_dotenv()
     main()

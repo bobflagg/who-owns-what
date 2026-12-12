@@ -1,23 +1,29 @@
 # Portfolio pipeline
 
 1. `wow_landlords`: one HPD contact per building (`sql/landlords_to_standardize.sql`),
-   address standardized by `standardize.py`.
+   address standardized by `standardize.py`. It lives in the JustFix database, which
+   `build_local_tables.py` only reads.
 2. `landlords_with_connections`: one node per distinct name and address, with
-   name and address matches, and `is_masked` for shared office addresses.
+   name and address matches, and `is_masked` for shared office addresses. Built in
+   the Watchline database from a temporary copy of `wow_landlords`
+   (`graph.copy_landlords`), not read from JustFix, whose table has neither
+   `is_masked` nor ordered nodeids.
 3. `edges.py`: writes an edges table from the connections table, with the Splink, deed
    and curated links if asked for.
 4. `graph.py`: loads the graph from the connections and edges tables, takes connected
    components, and splits those over 300 buildings with Louvain (resolution 0.1).
 5. `table.py`: writes the portfolios table and links split siblings.
 
-`build_local_tables.py` builds two sets from one connections table:
+`build_local_tables.py` builds two sets from one connections table, all in the Watchline
+database (`WATCHLINE_DATABASE_URL`). Only deed and Splink edges read the JustFix
+database (`JUSTFIX_DATABASE_URL`), for ACRIS, PLUTO and HPD contacts:
 
 | Edges | Portfolios | Links |
 |---|---|---|
 | `wow_edges` | `wow_portfolios` | name and address matches, as in the original WoW |
 | `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink and deeds (weight 10), curated links if asked for (weight 100) |
 
-`dbtool.py builddb` builds only the first set.
+`dbtool.py builddb` builds only the first set, in one database.
 
 ## Masked addresses
 
@@ -91,8 +97,8 @@ Add an entry only with evidence beyond the shared name.
 
 ## Things that surprise people
 
-- `dbtool.py builddb` recreates `wow_landlords` but doesn't fill it.
-  Use `build_local_tables.py` (usage in the root `README.md`).
+- `dbtool.py builddb` recreates `wow_landlords` but doesn't fill it. For the
+  portfolios, `build_local_tables.py` reads it from JustFix (usage in the root `README.md`).
 - `nodeid` follows the sort order of name and address. Rebuilding from the same
   `wow_landlords` keeps it, but after a data refresh one new landlord shifts later ids.
 - Both sets share `nodeid`s only while they come from the same connections table.

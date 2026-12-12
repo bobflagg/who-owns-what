@@ -105,12 +105,12 @@ def test_deed_and_splink_edges_read_from_the_source_connection(db, monkeypatch):
         used.append(("deed", cursor))
         return {}
 
-    def fake_add_to_graph(g, contacts, conn):
+    def fake_owner_edges(contacts, conn, **kwargs):
         used.append(("splink", conn))
-        return 0
+        return SimpleNamespace(splink=[], company=[], corporations=[])
 
     # Stands in for portfoliograph.splink_edges, which needs the nlr package.
-    fake_splink = SimpleNamespace(add_to_graph=fake_add_to_graph)
+    fake_splink = SimpleNamespace(owner_edges=fake_owner_edges)
     monkeypatch.setattr("portfoliograph.edges.deed_node_groups", fake_deed_node_groups)
     monkeypatch.setitem(sys.modules, "portfoliograph.splink_edges", fake_splink)
     monkeypatch.setattr(portfoliograph, "splink_edges", fake_splink, raising=False)

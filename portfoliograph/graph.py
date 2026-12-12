@@ -15,6 +15,7 @@ SQL_DIR = Path(__file__).parent.resolve() / "sql"
 EDGE_TYPES = {
     "CONNECTED_BY_CURATION": "curated",
     "CONNECTED_BY_DEED": "deed",
+    "CONNECTED_BY_COMPANY": "company",
     "CONNECTED_BY_NAME": "name",
     "CONNECTED_BY_ADDRESS": "bizaddr",
     "CONNECTED_BY_SPLINK": "splink",

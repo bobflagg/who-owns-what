@@ -1,7 +1,6 @@
 from pathlib import Path
-from typing import Optional
+from typing import FrozenSet, Optional
 
-import networkx as nx
 from psycopg2.extras import DictCursor, execute_values
 
 from .curated import CURATED_WEIGHT, CuratedList, group_pairs, match_curated
@@ -19,6 +18,9 @@ def populate_edges_table(
     *,
     mask_addresses: bool = False,
     add_splink_edges: bool = False,
+    add_company_edges: bool = False,
+    company_nodes_table: Optional[str] = None,
+    company_blocklist: FrozenSet[str] = frozenset(),
     curated: Optional[CuratedList] = None,
     curated_nodes_table: Optional[str] = None,
     add_deed_edges: bool = False,
@@ -30,9 +32,15 @@ def populate_edges_table(
     Everything is written to `conn`. The deed and Splink edges read NYCDB data from
     `source_conn`, which is only read and defaults to `conn`.
 
-    `curated_nodes_table` and `deed_nodes_table` are also recreated if given, and are
-    required with `curated` and `add_deed_edges`.
+    `add_company_edges` needs `add_splink_edges`: both come from one Splink run.
+
+    `curated_nodes_table`, `deed_nodes_table` and `company_nodes_table` are also recreated
+    if given, and are required with `curated`, `add_deed_edges` and `add_company_edges`.
     """
+    if add_company_edges and not add_splink_edges:
+        raise ValueError("Company edges need Splink edges")
+    if add_company_edges and company_nodes_table is None:
+        raise ValueError("Company edges need a table for the corporations")
     if curated is not None and curated_nodes_table is None:
         raise ValueError("Curated edges need a table for the matched nodes")
     if add_deed_edges and deed_nodes_table is None:
@@ -51,6 +59,10 @@ def populate_edges_table(
             sql = (SQL_DIR / "create_deed_nodes_table.sql").read_text()
             deed_names = {"watchline_deed_nodes": deed_nodes_table}
             cur.execute(rename_tables(sql, deed_names))
+        if company_nodes_table is not None:
+            sql = (SQL_DIR / "create_company_nodes_table.sql").read_text()
+            company_names = {"watchline_company_nodes": company_nodes_table}
+            cur.execute(rename_tables(sql, company_names))
         if curated is None and not add_deed_edges and not add_splink_edges:
             return
 
@@ -65,18 +77,32 @@ def populate_edges_table(
 
         from . import splink_edges
 
-        # With no other edges in the graph, every same-owner pair gets one.
-        g = nx.Graph()
-        g.add_nodes_from(contact.nodeid for contact in contacts)
-        splink_edges.add_to_graph(g, contacts, source_conn)
+        # One resolution gives both edge types.
+        found = splink_edges.owner_edges(
+            contacts,
+            source_conn,
+            company=add_company_edges,
+            blocked=company_blocklist,
+        )
         _insert_edges(
             cur,
             table,
             [
-                (min(a, b), max(a, b), "CONNECTED_BY_SPLINK", weight)
-                for a, b, weight in g.edges(data="weight")
+                (a, b, "CONNECTED_BY_SPLINK", splink_edges.SPLINK_WEIGHT)
+                for a, b in found.splink
+            ]
+            + [
+                (a, b, "CONNECTED_BY_COMPANY", splink_edges.COMPANY_WEIGHT)
+                for a, b in found.company
             ],
         )
+        if add_company_edges:
+            execute_values(
+                cur,
+                f"INSERT INTO {company_nodes_table} VALUES %s",
+                found.corporations,
+                page_size=5000,
+            )
 
 
 def _insert_edges(cur, table, rows):

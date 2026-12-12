@@ -7,7 +7,8 @@ if python-dotenv is installed) or its option:
                           PLUTO, HPD contacts) behind deed and Splink edges
   WATCHLINE_DATABASE_URL  everything built: landlords_with_connections, wow_edges,
                           wow_portfolios, watchline_edges, watchline_portfolios,
-                          watchline_curated_nodes, watchline_deed_nodes
+                          watchline_curated_nodes, watchline_deed_nodes,
+                          watchline_company_nodes
 
 They must be different databases. JustFix's own landlords_with_connections isn't
 used: ours has is_masked and ordered nodeids.
@@ -22,8 +23,15 @@ landlords_with_connections from it, then builds two sets from that table:
       (portfoliograph/data), Splink matches, and buildings conveyed on one ACRIS
       deed (portfoliograph/deed_edges.py)
 
---no-mask, --no-splink, --no-deed and --curated change only the watchline set.
-The deeds that link nodes go in watchline_deed_nodes.
+--no-mask, --no-splink, --no-deed, --no-company and --curated change only the watchline
+set. The deeds that link nodes go in watchline_deed_nodes.
+
+Company edges join landlords that Splink resolved to different owners but that share a
+corporate co-owner (nlr's feedback pass). They come from the same Splink run, so
+--no-splink turns them off too. --no-company drops them without the Splink edges.
+The corporations behind them go in watchline_company_nodes. Corporations listed in
+portfoliograph/data/company_blocklist.csv (or --company-blocklist FILE) don't link
+them; --no-company-blocklist lets every one.
 
 --curated adds the hand-verified links in
 portfoliograph/data/curated_connections.json, or in the file given. It is off
@@ -62,6 +70,7 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
+from portfoliograph.company_blocklist import BLOCKLIST_PATH, load_blocklist
 from portfoliograph.curated import CURATED_PATH, load_curated, report_splits
 from portfoliograph.table_names import VALID_NAME, rename_tables
 
@@ -80,6 +89,7 @@ RENAMED = [
     "watchline_edges",
     "watchline_curated_nodes",
     "watchline_deed_nodes",
+    "watchline_company_nodes",
 ]
 
 OUTPUTS = {
@@ -92,12 +102,14 @@ OUTPUTS = {
         "watchline_portfolios",
         "watchline_curated_nodes",
         "watchline_deed_nodes",
+        "watchline_company_nodes",
     ],
     "edges": [
         "wow_edges",
         "watchline_edges",
         "watchline_curated_nodes",
         "watchline_deed_nodes",
+        "watchline_company_nodes",
     ],
 }
 
@@ -112,6 +124,7 @@ def table_names(
     watchline_portfolios_table: Optional[str] = None,
     curated_nodes_table: Optional[str] = None,
     deed_nodes_table: Optional[str] = None,
+    company_nodes_table: Optional[str] = None,
 ) -> Dict[str, str]:
     if portfolios_suffix is not None:
         if portfolios_table is not None or watchline_portfolios_table is not None:
@@ -141,6 +154,8 @@ def table_names(
         names["watchline_curated_nodes"] = curated_nodes_table
     if deed_nodes_table is not None:
         names["watchline_deed_nodes"] = deed_nodes_table
+    if company_nodes_table is not None:
+        names["watchline_company_nodes"] = company_nodes_table
     if len(set(names.values())) != len(names):
         raise ValueError("Each table needs its own name")
     for name in names.values():
@@ -176,6 +191,8 @@ def build_portfolios(
     mask_addresses,
     curated=None,
     add_deed_edges=False,
+    add_company_edges=False,
+    company_blocklist=frozenset(),
 ):
     from portfoliograph.graph import build_connections_table, copy_landlords
     from portfoliograph.table import populate_portfolios_table
@@ -196,6 +213,8 @@ def build_portfolios(
         mask_addresses,
         curated,
         add_deed_edges,
+        add_company_edges,
+        company_blocklist,
     )
     for edges, portfolios in [
         ("wow_edges", "wow_portfolios"),
@@ -225,6 +244,8 @@ def build_edges(
     mask_addresses,
     curated=None,
     add_deed_edges=False,
+    add_company_edges=False,
+    company_blocklist=frozenset(),
 ):
     from portfoliograph.edges import populate_edges_table
 
@@ -236,10 +257,13 @@ def build_edges(
         connections_table,
         mask_addresses=mask_addresses,
         add_splink_edges=add_splink_edges,
+        add_company_edges=add_company_edges and add_splink_edges,
         curated=curated,
         curated_nodes_table=names["watchline_curated_nodes"],
         add_deed_edges=add_deed_edges,
         deed_nodes_table=names["watchline_deed_nodes"],
+        company_nodes_table=names["watchline_company_nodes"],
+        company_blocklist=company_blocklist,
         source_conn=source_conn,
     )
 
@@ -267,6 +291,9 @@ def main():
     )
     parser.add_argument("--deed-nodes-table", help="full name for watchline_deed_nodes")
     parser.add_argument(
+        "--company-nodes-table", help="full name for watchline_company_nodes"
+    )
+    parser.add_argument(
         "--justfix-database-url",
         default=os.environ.get("JUSTFIX_DATABASE_URL"),
         help="read-only source (default: JUSTFIX_DATABASE_URL)",
@@ -285,6 +312,22 @@ def main():
     )
     parser.add_argument(
         "--no-deed", action="store_true", help="no deed edges on the watchline side"
+    )
+    parser.add_argument(
+        "--no-company",
+        action="store_true",
+        help="no company edges on the watchline side (they also need Splink)",
+    )
+    parser.add_argument(
+        "--company-blocklist",
+        default=str(BLOCKLIST_PATH),
+        metavar="FILE",
+        help="corporations that don't link company edges (default: the shipped file)",
+    )
+    parser.add_argument(
+        "--no-company-blocklist",
+        action="store_true",
+        help="let every shared corporation link company edges",
     )
     parser.add_argument(
         "--no-mask",
@@ -317,6 +360,7 @@ def main():
         ("watchline_edges_table", ["portfolios", "edges"]),
         ("curated_nodes_table", ["portfolios", "edges"]),
         ("deed_nodes_table", ["portfolios", "edges"]),
+        ("company_nodes_table", ["portfolios", "edges"]),
         ("curated", ["portfolios", "edges"]),
     ]:
         if getattr(args, option) is not None and args.step not in steps:
@@ -333,9 +377,15 @@ def main():
             watchline_portfolios_table=args.watchline_portfolios_table,
             curated_nodes_table=args.curated_nodes_table,
             deed_nodes_table=args.deed_nodes_table,
+            company_nodes_table=args.company_nodes_table,
         )
         # Read before connecting, so a bad file fails right away.
         curated = None if args.curated is None else load_curated(args.curated)
+        blocklist = (
+            frozenset()
+            if args.no_company_blocklist
+            else load_blocklist(args.company_blocklist)
+        )
     except (OSError, ValueError) as e:
         parser.error(str(e))
     outputs = [names[name] for name in OUTPUTS[args.step]]
@@ -364,6 +414,8 @@ def main():
                         not args.no_mask,
                         curated,
                         not args.no_deed,
+                        not args.no_company,
+                        blocklist,
                     )
                 else:
                     build_edges(
@@ -374,6 +426,8 @@ def main():
                         not args.no_mask,
                         curated,
                         not args.no_deed,
+                        not args.no_company,
+                        blocklist,
                     )
         finally:
             conn.close()

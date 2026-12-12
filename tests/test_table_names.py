@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from portfoliograph.company_blocklist import load_blocklist
 from build_local_tables import RENAMED, main, sql_file, table_names
 from portfoliograph.table_names import rename_tables
 
@@ -24,6 +25,7 @@ SQL_FILES = [
     "../portfoliograph/sql/create_edges_table.sql",
     "../portfoliograph/sql/create_curated_nodes_table.sql",
     "../portfoliograph/sql/create_deed_nodes_table.sql",
+    "../portfoliograph/sql/create_company_nodes_table.sql",
 ]
 
 
@@ -105,15 +107,19 @@ def test_removed_steps_are_rejected(step, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize(
-    "flags, mask, splink, deed",
+    "flags, mask, splink, deed, company, blocklist",
     [
-        ([], True, True, True),
-        (["--no-mask"], False, True, True),
-        (["--no-splink"], True, False, True),
-        (["--no-deed"], True, True, False),
+        ([], True, True, True, True, load_blocklist()),
+        (["--no-mask"], False, True, True, True, load_blocklist()),
+        (["--no-splink"], True, False, True, False, load_blocklist()),
+        (["--no-deed"], True, True, False, True, load_blocklist()),
+        (["--no-company"], True, True, True, False, load_blocklist()),
+        (["--no-company-blocklist"], True, True, True, True, frozenset()),
     ],
 )
-def test_flags_change_only_the_watchline_edges(flags, mask, splink, deed, monkeypatch):
+def test_flags_change_only_the_watchline_edges(
+    flags, mask, splink, deed, company, blocklist, monkeypatch
+):
     calls = []
 
     def fake_populate_edges_table(conn, table, connections_table, **kwargs):
@@ -141,10 +147,13 @@ def test_flags_change_only_the_watchline_edges(flags, mask, splink, deed, monkey
             {
                 "mask_addresses": mask,
                 "add_splink_edges": splink,
+                "add_company_edges": company,
                 "curated": None,
                 "curated_nodes_table": "watchline_curated_nodes_x",
                 "add_deed_edges": deed,
                 "deed_nodes_table": "watchline_deed_nodes_x",
+                "company_nodes_table": "watchline_company_nodes_x",
+                "company_blocklist": blocklist,
                 "source_conn": justfix,
             },
         ),

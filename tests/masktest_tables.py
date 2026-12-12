@@ -9,6 +9,7 @@ EDGES = "wow_edges_masktest"
 WATCHLINE_EDGES = "watchline_edges_masktest"
 CURATED_NODES = "watchline_curated_nodes_masktest"
 DEED_NODES = "watchline_deed_nodes_masktest"
+COMPANY_NODES = "watchline_company_nodes_masktest"
 
 
 def create_landlords(cur, landlords):

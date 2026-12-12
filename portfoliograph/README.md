@@ -21,7 +21,7 @@ database (`JUSTFIX_DATABASE_URL`), for ACRIS, PLUTO and HPD contacts:
 | Edges | Portfolios | Links |
 |---|---|---|
 | `wow_edges` | `wow_portfolios` | name and address matches, as in the original WoW |
-| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink and deeds (weight 10), curated links if asked for (weight 100) |
+| `watchline_edges` | `watchline_portfolios` | name matches, unmasked address matches, Splink, company and deeds (weight 10), curated links if asked for (weight 100) |
 
 `dbtool.py builddb` builds only the first set, in one database.
 
@@ -58,6 +58,26 @@ What to keep in mind:
 - The $100 test misses restructurings recorded at market value, and admits sales
   recorded at $0.
 - Results depend on how current the ACRIS data is and on the date of the build.
+
+## Company edges
+
+`CONNECTED_BY_COMPANY` links nodes whose owners `nlr` merged only because they share a
+corporate co-owner (its feedback pass: a corporation shared by at most 25 landlords, a
+rare name, compatible first names). Splink alone left them apart, so a pair that is both
+keeps its Splink edge. One `nlr.resolve_entities` run gives both types
+(`splink_edges.owner_edges`), so `--no-splink` turns company edges off too.
+`--no-company` drops them, and then those links are gone, not counted as Splink ones.
+
+- Like Splink, it says who operates a building, not who owns it.
+- A shared corporation can be a third-party manager. `nlr`'s guards are why this is
+  limited to rare names. `watchline_company_nodes` records the shared corporations
+  and the nodes of the two owners each one joined, so check a link there.
+- Mortgage servicers and some managers are on the buildings of many unrelated owners.
+  `data/company_blocklist.csv` lists corporations that don't count: a merge whose shared
+  corporations are all listed makes no company edges, and one with another shared
+  corporation keeps it. Edit it by hand, with a reason for each. `--company-blocklist
+  FILE` uses another, and `--no-company-blocklist` lets every corporation count.
+- Results vary between runs, as Splink's do.
 
 ## Curated connections
 
@@ -105,7 +125,7 @@ Add an entry only with evidence beyond the shared name.
 - The `edges` step leaves the portfolios tables stale. Run `portfolios` afterwards.
 - A graph uses one edge per pair: curated, else deed, else name, else address, else Splink.
   So a pair with a name or address edge and a Splink one keeps the lower weight. The edges
-  tables keep every type.
+  tables keep every type. Company ranks after deed and before name.
 - Between the two sets, portfolios can merge (Splink, deeds, curation) or split (masking), and Louvain
   splitting can move things either way.
 - The Splink model lives in `nlr` (`nyc-landlord-resolution`, pinned in
